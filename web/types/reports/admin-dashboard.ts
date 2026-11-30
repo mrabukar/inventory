@@ -13,6 +13,8 @@ export interface AdminDashboardSummary {
   grossProfit: number;
   totalExpenses: number;
   netProfit: number;
+  /** Money actually received in the period (paid at the sale, or later). */
+  collected: number;
   currentStockValue: number;
   inStockBalance: number;
   lowStockCount: number;
