@@ -67,6 +67,17 @@ export function creditStock(
   });
 }
 
+export function setBranchSellingPrice(
+  id: string,
+  productId: string,
+  sellingPrice: number,
+): Promise<unknown> {
+  return apiFetch<unknown>(`/api/credit-branches/${id}/prices/${productId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ sellingPrice }),
+  });
+}
+
 export function createBranchReturn(
   id: string,
   input: CreateBranchReturnInput,
