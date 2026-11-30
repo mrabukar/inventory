@@ -10,6 +10,8 @@ export const PAGE_TITLES: Record<string, string> = {
   "/sales": "Sales",
   "/sales/approvals": "Sale Approvals",
   "/credit-branches": "Credit Branches",
+  "/credit-branches/dashboard": "Branch Dashboard",
+  "/credit-branches/stock-report": "Branch Stock Report",
   "/credit-branches/payments": "Branch Payments",
   "/my-branch": "My Branch",
   "/supply": "Distribute to Store",
