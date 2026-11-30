@@ -40,8 +40,10 @@ export function useCustomerStatement(customerId: string | undefined) {
   });
 }
 
-export function useReceivables(enabled = true) {
-  const storeId = useViewBranchId();
+/** What customers owe; `branchId` forces a branch (or "all") whatever the page's selection. */
+export function useReceivables(enabled = true, branchId?: string) {
+  const routeStoreId = useViewBranchId();
+  const storeId = branchId ?? routeStoreId;
   return useQuery({
     queryKey: ["receivables", storeId ?? null],
     queryFn: () => getReceivables(storeId),
