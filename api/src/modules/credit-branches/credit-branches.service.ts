@@ -9,6 +9,7 @@ import { AuditAction, Prisma, StoreType, UserRole } from "@prisma/client";
 import { MUTATION_TRANSACTION_OPTIONS } from "../../common/constants/prisma-transaction.constants";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
 import { getBranchBalance } from "../../common/utils/branch-balance.util";
+import { branchUnitCost } from "../../common/utils/branch-cost.util";
 import {
   allocateUniquePrefix,
   assertPrefixAvailable,
@@ -412,15 +413,38 @@ export class CreditBranchesService {
       throw new BadRequestException("Each product can appear only once");
     }
 
+    // The price the branch already sells each product at, kept when a credit
+    // doesn't set a new one.
+    const heldPrices = new Map(
+      (
+        await this.prisma.inventory.findMany({
+          where: { storeId, productId: { in: productIds } },
+          select: { productId: true, sellingPrice: true },
+        })
+      ).map((row) => [row.productId, row.sellingPrice] as const),
+    );
+
     const lines = await Promise.all(
       dto.items.map(async (item) => {
         const product = await this.productsService.findOne(item.productId);
+        if (
+          item.sellingPrice !== undefined &&
+          item.sellingPrice < item.unitPrice
+        ) {
+          throw new BadRequestException(
+            `The branch can't sell "${product.name}" for less than it pays (${item.unitPrice.toFixed(2)})`,
+          );
+        }
+        const held = heldPrices.get(product.id);
         return {
           product,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           unitCost: Number(product.averageCost),
           lineTotal: toMoneyNumber(item.unitPrice * item.quantity),
+          sellingPrice:
+            item.sellingPrice ??
+            (held != null ? Number(held) : Number(product.sellingPrice)),
         };
       }),
     );
@@ -503,12 +527,20 @@ export class CreditBranchesService {
         if (branchStock) {
           await tx.inventory.update({
             where: { id: branchStock.id },
-            data: { quantity: branchStock.quantity + line.quantity },
+            data: {
+              quantity: branchStock.quantity + line.quantity,
+              sellingPrice: line.sellingPrice,
+            },
           });
         } else {
           await tx.inventory.create({
             data: withOrganizationId(
-              { productId: line.product.id, storeId, quantity: line.quantity },
+              {
+                productId: line.product.id,
+                storeId,
+                quantity: line.quantity,
+                sellingPrice: line.sellingPrice,
+              },
               organizationId,
             ),
           });
@@ -585,6 +617,59 @@ export class CreditBranchesService {
       where: { id: creditId },
       include: branchCreditInclude,
     });
+  }
+
+  /**
+   * Changes what a branch sells one of its products at. The price may not be
+   * lower than what the branch paid for the product (its average credited
+   * price). Sales already made keep the price they were made at.
+   */
+  async setBranchSellingPrice(
+    storeId: string,
+    productId: string,
+    sellingPrice: number,
+    user: CurrentUserPayload,
+  ) {
+    const organizationId = requireOrganizationId(user);
+    await this.findCreditStore(storeId, organizationId);
+
+    const stock = await this.prisma.inventory.findUnique({
+      where: { productId_storeId: { productId, storeId } },
+      include: { product: { select: { name: true } } },
+    });
+    if (!stock) {
+      throw new NotFoundException("That product isn't stocked at this branch");
+    }
+
+    const cost = await branchUnitCost(this.prisma, storeId, productId);
+    if (cost !== null && sellingPrice < cost) {
+      throw new BadRequestException(
+        `The branch can't sell "${stock.product.name}" for less than it paid (${cost.toFixed(2)})`,
+      );
+    }
+
+    const updated = await this.prisma.inventory.update({
+      where: { id: stock.id },
+      data: { sellingPrice },
+    });
+
+    await this.prisma.auditLog.create({
+      data: {
+        userId: user.id,
+        organizationId,
+        action: AuditAction.INVENTORY_UPDATED,
+        entityType: "inventory",
+        entityId: stock.id,
+        oldValue: {
+          sellingPrice: stock.sellingPrice ? Number(stock.sellingPrice) : null,
+          productId,
+          storeId,
+        },
+        newValue: { sellingPrice, productId, storeId },
+      },
+    });
+
+    return updated;
   }
 
   /**
