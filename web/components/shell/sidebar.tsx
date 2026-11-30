@@ -54,6 +54,8 @@ interface NavLinkItem {
   icon: React.ElementType;
   badge?: number;
   match?: "exact" | "prefix";
+  /** Paths under `href` that belong to a sibling and shouldn't light this one. */
+  exclude?: string[];
 }
 
 interface NavGroupItem {
@@ -136,7 +138,26 @@ function buildAdminNav(
       label: "Credit Branches",
       icon: Landmark,
       children: [
-        { href: "/credit-branches", label: "Branches", icon: Landmark },
+        {
+          href: "/credit-branches/dashboard",
+          label: "Dashboard",
+          icon: LayoutDashboard,
+        },
+        {
+          href: "/credit-branches",
+          label: "Branches",
+          icon: Landmark,
+          exclude: [
+            "/credit-branches/payments",
+            "/credit-branches/dashboard",
+            "/credit-branches/stock-report",
+          ],
+        },
+        {
+          href: "/credit-branches/stock-report",
+          label: "Stock Report",
+          icon: FileBarChart2,
+        },
         {
           href: "/credit-branches/payments",
           label: "Payments",
@@ -248,16 +269,22 @@ function isRouteActive(
   pathname: string,
   href: string,
   match: "exact" | "prefix" = "prefix",
+  exclude: string[] = [],
 ): boolean {
   if (match === "exact") {
     return pathname === href;
+  }
+  if (
+    exclude.some((path) => pathname === path || pathname.startsWith(`${path}/`))
+  ) {
+    return false;
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 function isGroupActive(pathname: string, children: NavLinkItem[]): boolean {
   return children.some((child) =>
-    isRouteActive(pathname, child.href, child.match),
+    isRouteActive(pathname, child.href, child.match, child.exclude),
   );
 }
 
@@ -279,7 +306,7 @@ function SidebarNavTreeRow({
   linkClassName: string;
   onNavigate?: () => void;
 }) {
-  const active = isRouteActive(pathname, item.href, item.match);
+  const active = isRouteActive(pathname, item.href, item.match, item.exclude);
 
   return (
     <div className="nav-tree-row">
@@ -305,7 +332,7 @@ function SidebarNavLink({
   onNavigate,
 }: SidebarNavLinkProps) {
   const Icon = item.icon;
-  const active = isRouteActive(pathname, item.href, item.match);
+  const active = isRouteActive(pathname, item.href, item.match, item.exclude);
 
   return (
     <Link
@@ -372,7 +399,9 @@ function SidebarNavGroup({ group, pathname, collapsed }: SidebarNavGroupProps) {
   const Icon = group.icon;
   const childActive = isGroupActive(pathname, group.children);
   const activeChildHref =
-    group.children.find((child) => isRouteActive(pathname, child.href))?.href ??
+    group.children.find((child) =>
+      isRouteActive(pathname, child.href, child.match, child.exclude),
+    )?.href ??
     "";
   const [flyoutOpen, setFlyoutOpen] = useState(false);
 
