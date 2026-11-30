@@ -13,11 +13,11 @@ import {
 import { PageHeader } from "@/components/ui/page-header";
 import { useCategories } from "@/hooks/categories/use-categories";
 import { BranchScopeSelect } from "@/components/filters/branch-scope-select";
-import { useShowBranchColumn } from "@/components/credit-branches/branch-column";
-import { useViewBranchId } from "@/hooks/branch-view/use-branch-view";
+import { useBranchScope } from "@/hooks/branch-view/use-branch-view";
 import { useInventory } from "@/hooks/inventory/use-inventory";
 import { useStores } from "@/hooks/stores/list-stores";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { ALL_BRANCHES } from "@/lib/branch-scope";
 import { listInventory } from "@/service/inventory/list-inventory";
 import { useAppStore } from "@/store/app";
 import type { Inventory, InventoryListScope } from "@/types/inventory/inventory";
@@ -30,9 +30,14 @@ function scopeForStatus(status: InventoryStatusFilter): InventoryListScope {
 
 export default function InventoryPage() {
   const hasStores = useAppStore((s) => s.user?.hasStores ?? true);
+  const creditOrg = useAppStore((s) => s.user?.usesCreditBranches === true);
+  // In a credit organization this page is about its branches (the organization's
+  // own stock is on the Warehouse page), so the choice is all branches or one.
+  const branchScope = useBranchScope();
+  const viewBranchId =
+    !hasStores && creditOrg ? (branchScope ?? ALL_BRANCHES) : undefined;
   // Listing every branch together: each row needs its branch.
-  const showBranch = useShowBranchColumn();
-  const viewBranchId = useViewBranchId();
+  const showBranch = viewBranchId === ALL_BRANCHES;
   const [view, setView] = useState<InventoryView>("table");
   const [status, setStatus] = useState<InventoryStatusFilter>("All");
   const [pageIndex, setPageIndex] = useState(0);
@@ -49,9 +54,9 @@ export default function InventoryPage() {
       limit: pageSize,
       search: debouncedSearch || undefined,
       categoryId: categoryId || undefined,
-      storeId: storeId || undefined,
+      storeId: viewBranchId ?? (storeId || undefined),
     }),
-    [pageIndex, pageSize, debouncedSearch, categoryId, storeId],
+    [pageIndex, pageSize, debouncedSearch, categoryId, storeId, viewBranchId],
   );
 
   const { data: categories = [] } = useCategories();
@@ -142,7 +147,7 @@ export default function InventoryPage() {
         }}
         storeItems={storeItems}
         showStoreFilter={hasStores}
-        scopeSelect={<BranchScopeSelect />}
+        scopeSelect={<BranchScopeSelect includeOwn={false} />}
         categoryId={categoryId}
         onCategoryIdChange={(value) => {
           setCategoryId(value);
