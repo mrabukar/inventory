@@ -40,7 +40,10 @@ export class CustomersController {
   }
 
   @Get("receivables")
-  @PageRead(["receivables", "payments", "dashboard"], UserRole.branch_manager)
+  @PageRead(
+    ["receivables", "payments", "dashboard", "branch-dashboard"],
+    UserRole.branch_manager,
+  )
   receivables(
     @Query() query: ReceivablesQueryDto,
     @CurrentUser() user: CurrentUserPayload,
