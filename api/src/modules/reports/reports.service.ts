@@ -308,11 +308,10 @@ export class ReportsService {
 
   async getStockReport(query: ReportQueryDto, user: CurrentUserPayload) {
     const range = resolveReportDateRange(query.fromDate, query.toDate);
-    const resolved = await this.resolveReportStore(user, query.storeId);
-    // The stock report is for one store at a time; "all branches" doesn't apply.
-    const storeId = Array.isArray(resolved.storeId)
-      ? undefined
-      : resolved.storeId;
+    // A credit organization's admin can read it for one branch, or for every
+    // branch together.
+    const resolved = await this.resolveReportStore(user, query.storeId, true);
+    const storeId = resolved.storeId;
     const { creditBranch, orgWarehouse, creditOrg } = resolved;
     const categoryId = query.categoryId;
 
@@ -340,7 +339,7 @@ export class ReportsService {
         timezone: getAppTimezone(),
       },
       filters: {
-        storeId: storeId ?? null,
+        storeId: Array.isArray(storeId) ? "all" : (storeId ?? null),
         categoryId: categoryId ?? null,
       },
       totals,
@@ -751,7 +750,7 @@ export class ReportsService {
     dateRange: ReportDateRange,
     creditBranch = false,
   ) {
-    const [metrics, stockMetrics] = await Promise.all([
+    const [metrics, stockMetrics, collected] = await Promise.all([
       this.computePeriodMetrics(
         saleWhere,
         expenseWhere,
@@ -760,15 +759,53 @@ export class ReportsService {
         !creditBranch,
       ),
       this.computeLiveStockMetrics(storeId, organizationId, creditBranch),
+      this.sumCollected(storeId, dateRange),
     ]);
 
     return {
       ...metrics,
+      collected,
       currentStockValue: stockMetrics.stockValue,
       inStockBalance: stockMetrics.units,
       lowStockCount: stockMetrics.lowStockCount,
       outOfStockCount: stockMetrics.outOfStockCount,
     };
+  }
+
+  /**
+   * Money actually received in the period from customers of these stores: what
+   * was paid at the sale (on the day it was invoiced) plus later payments (on
+   * the day they were made). Revenue counts a sale in full when it is made;
+   * this is the cash side of it.
+   */
+  private async sumCollected(
+    storeId: StoreFilter,
+    range: ReportDateRange,
+  ): Promise<number> {
+    const saleScope: Prisma.SaleWhereInput = storeId
+      ? { storeId: prismaStoreWhere(storeId) }
+      : {};
+    const [payments, atSale] = await Promise.all([
+      this.prisma.payment.aggregate({
+        where: {
+          paidAt: { gte: range.fromDate, lte: range.toDate },
+          invoice: { sale: saleScope },
+        },
+        _sum: { amount: true },
+      }),
+      this.prisma.invoice.aggregate({
+        where: {
+          issuedAt: { gte: range.fromTimestamp, lte: range.toTimestamp },
+          paidAtSale: { gt: 0 },
+          sale: saleScope,
+        },
+        _sum: { paidAtSale: true },
+      }),
+    ]);
+    return toMoneyNumber(
+      toMoneyNumber(payments._sum.amount) +
+        toMoneyNumber(atSale._sum.paidAtSale),
+    );
   }
 
   private async sumAllTimeCogs(
@@ -1570,7 +1607,7 @@ export class ReportsService {
   /** Units a credit branch received in the period, less what it sent back. */
   private async fetchBranchStockBought(
     range: ReportDateRange,
-    storeId: string,
+    storeId: Exclude<StoreFilter, undefined>,
     categoryId?: string,
   ): Promise<Array<{ productId: string; _sum: { quantity: number | null } }>> {
     const createdAt = { gte: range.fromTimestamp, lte: range.toTimestamp };
@@ -1581,11 +1618,15 @@ export class ReportsService {
     const [credited, returned] = await Promise.all([
       this.prisma.branchCreditItem.groupBy({
         by: ["productId"],
-        where: { storeId, createdAt, product },
+        where: { storeId: prismaStoreWhere(storeId), createdAt, product },
         _sum: { quantity: true },
       }),
       this.prisma.branchReturn.findMany({
-        where: { storeId, createdAt, branchCreditItem: { product } },
+        where: {
+          storeId: prismaStoreWhere(storeId),
+          createdAt,
+          branchCreditItem: { product },
+        },
         select: {
           quantity: true,
           branchCreditItem: { select: { productId: true } },
@@ -1609,11 +1650,14 @@ export class ReportsService {
 
   /** What a credit branch pays per unit, by product: its credit prices net of returns. */
   private async fetchBranchUnitCosts(
-    storeId: string,
+    storeId: Exclude<StoreFilter, undefined>,
     productIds: string[],
   ): Promise<Map<string, number>> {
     const lines = await this.prisma.branchCreditItem.findMany({
-      where: { storeId, productId: { in: productIds } },
+      where: {
+        storeId: prismaStoreWhere(storeId),
+        productId: { in: productIds },
+      },
       select: {
         productId: true,
         quantity: true,
@@ -1643,7 +1687,7 @@ export class ReportsService {
 
   private async fetchStockReportRows(
     range: ReportDateRange,
-    storeId?: string,
+    storeId?: StoreFilter,
     categoryId?: string,
     creditBranch = false,
     org: { orgWarehouse: boolean; creditOrg: boolean } = {
@@ -1672,7 +1716,7 @@ export class ReportsService {
           this.fetchBranchStockBought(range, storeId, categoryId)
         : // An organization without stores buys into its own warehouse and
           // distributes nothing, so what it bought comes from purchases.
-          storeId && !org.orgWarehouse
+          typeof storeId === "string" && !org.orgWarehouse
           ? this.prisma.stockSupply.groupBy({
               by: ["productId"],
               where: this.buildStockSupplyWhere(range, storeId, categoryId),
@@ -1703,7 +1747,7 @@ export class ReportsService {
       this.prisma.inventory.groupBy({
         by: ["productId"],
         where: {
-          ...(storeId ? { storeId } : undefined),
+          ...(storeId ? { storeId: prismaStoreWhere(storeId) } : undefined),
           store: { isActive: true },
           product: productFilter,
         },
