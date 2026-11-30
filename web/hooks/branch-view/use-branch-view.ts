@@ -16,7 +16,8 @@ import { useBranchViewStore } from "@/store/branch-view";
  * about the organization itself and ignores it.
  */
 export const BRANCH_VIEW_ROUTES = [
-  "/dashboard",
+  // The organization's own dashboard ignores the selection; this one is for the branches.
+  "/credit-branches/dashboard",
   "/sales",
   "/inventory",
   "/financial",
