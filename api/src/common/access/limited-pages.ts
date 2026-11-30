@@ -14,6 +14,7 @@ export const LIMITED_PAGES = [
   { key: "sale-approvals", label: "Sale approvals", creditOnly: true },
   { key: "expenses", label: "Expenses" },
   { key: "branch-dashboard", label: "Branch dashboard", creditOnly: true },
+  { key: "branch-balances", label: "Branch balances", creditOnly: true },
   {
     key: "branch-stock-report",
     label: "Branch stock report",
