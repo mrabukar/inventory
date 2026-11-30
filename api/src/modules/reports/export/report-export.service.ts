@@ -75,6 +75,8 @@ export class ReportExportService {
         timezone: data.period.timezone,
       },
       "Stock Report",
+      // A credit organization's branches can be exported together.
+      true,
     );
 
     const file =
