@@ -164,7 +164,8 @@ export default function SubmitSalePage() {
   const lineTotal = (row: LineRow) => {
     const inv = rowFor(row);
     const q = row.qty === "" ? 0 : parseInt(row.qty, 10);
-    return q * (inv ? toNumber(inv.product.sellingPrice) : 0);
+    // A credit branch sells at its own price; everyone else at the product's.
+    return q * (inv ? toNumber(inv.sellingPrice ?? inv.product.sellingPrice) : 0);
   };
   const total = rows.reduce((sum, row) => sum + lineTotal(row), 0);
 
