@@ -4,7 +4,7 @@ import { useMemo } from "react";
 
 import { useAdminDashboard } from "@/hooks/reports/admin-dashboard";
 import { useReportFilters } from "@/hooks/filters/use-report-filters";
-import { useViewBranchId } from "@/hooks/branch-view/use-branch-view";
+import { useBranchScope } from "@/hooks/branch-view/use-branch-view";
 import { useCreditBranches } from "@/hooks/credit-branches/use-credit-branches";
 import { useReceivables } from "@/hooks/payments/use-payments";
 import { AdminPerformanceCharts } from "./components/admin/performance-charts";
@@ -13,26 +13,38 @@ import { AdminRevenueCharts } from "./components/admin/revenue-charts";
 import { AdminStatGrid } from "./components/admin/stat-grid";
 import { AdminStockAlertsTable } from "./components/admin/stock-alerts-table";
 import { AdminStockSection } from "./components/admin/stock-section";
-import { BranchesOweChart } from "./components/admin/branches-owe-chart";
+import { BranchFinancialControl } from "./components/admin/branch-financial-control";
 import { DashboardScopeNote } from "./components/admin/scope-note";
 import { DashboardError, DashboardLoading } from "./components/admin/status";
 import { DashboardPageHeader } from "./components/admin/page-header";
 import { ALL_BRANCHES } from "@/lib/branch-scope";
 import { useAppStore } from "@/store/app";
 
-export function AdminDashboard() {
+interface Props {
+  /**
+   * "organization" is the main Dashboard: the organization's own data, and it
+   * ignores the branch selection. "branches" is the credit branches' Dashboard:
+   * every branch together by default, or the one picked.
+   */
+  mode?: "organization" | "branches";
+}
+
+export function AdminDashboard({ mode = "organization" }: Props) {
   const billingEnabled = useAppStore((s) => s.user?.billingEnabled ?? false);
   const filters = useReportFilters();
-  // Looking at a credit branch: it has no expenses, and its profit is revenue less what it paid.
-  const viewBranchId = useViewBranchId();
+  const forBranches = mode === "branches";
+  // The branches' Dashboard has no "organization" choice: nothing picked means all.
+  const selected = useBranchScope();
+  const viewBranchId = forBranches ? (selected ?? ALL_BRANCHES) : undefined;
   const branchView = Boolean(viewBranchId);
   // "All branches" is a view of every branch together, not one branch.
   const allBranches = viewBranchId === ALL_BRANCHES;
   const singleBranchId = branchView && !allBranches ? viewBranchId : undefined;
-  // The Branches Owe chart: on the organization's own dashboard and for all branches.
   const hasStores = useAppStore((s) => s.user?.hasStores ?? true);
   const creditOrg = useAppStore((s) => s.user?.usesCreditBranches === true);
-  const showBranchesOwe = !hasStores && creditOrg && !singleBranchId;
+  // What the branches owe is the organization's own receivable, so only its
+  // own Dashboard shows it.
+  const showBranchesOwe = !hasStores && creditOrg && !forBranches;
   const {
     data: branches,
     isLoading: branchesLoading,
@@ -45,23 +57,28 @@ export function AdminDashboard() {
   );
   // A credit organization's own view has no customers of its own to speak of:
   // what is outstanding to it is mainly what its branches owe.
-  const orgOwedByBranches = !hasStores && creditOrg && !viewBranchId;
+  const orgOwedByBranches = !hasStores && creditOrg && !forBranches;
   const dashboardQuery = useMemo(
     () => ({
       fromDate: filters.query.fromDate,
       toDate: filters.query.toDate,
-      storeId: filters.query.storeId,
+      storeId: viewBranchId ?? filters.query.storeId,
     }),
-    [filters.query.fromDate, filters.query.toDate, filters.query.storeId],
+    [
+      filters.query.fromDate,
+      filters.query.toDate,
+      filters.query.storeId,
+      viewBranchId,
+    ],
   );
   const { data, isLoading, isError, error } = useAdminDashboard(dashboardQuery);
-  const { data: receivables = [] } = useReceivables(billingEnabled);
+  const { data: receivables = [] } = useReceivables(billingEnabled, viewBranchId);
   const outstandingBalance = useMemo(
     () => receivables.reduce((sum, r) => sum + r.balance, 0),
     [receivables],
   );
 
-  const header = <DashboardPageHeader filters={filters} />;
+  const header = <DashboardPageHeader filters={filters} branches={forBranches} />;
 
   if (isLoading) {
     return (
@@ -89,7 +106,9 @@ export function AdminDashboard() {
 
       {!hasStores && creditOrg ? (
         <DashboardScopeNote
-          scope={singleBranchId ? "branch" : allBranches ? "all" : "organization"}
+          scope={
+            singleBranchId ? "branch" : forBranches ? "all" : "organization"
+          }
           branchName={branches?.find((b) => b.id === singleBranchId)?.name}
         />
       ) : null}
@@ -103,7 +122,7 @@ export function AdminDashboard() {
         outstandingHref={orgOwedByBranches ? "/credit-branches" : undefined}
       />
       {showBranchesOwe ? (
-        <BranchesOweChart
+        <BranchFinancialControl
           branches={branches ?? []}
           isLoading={branchesLoading}
           isError={branchesError}
