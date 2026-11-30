@@ -13,6 +13,12 @@ export const LIMITED_PAGES = [
   { key: "sales", label: "Sales" },
   { key: "sale-approvals", label: "Sale approvals", creditOnly: true },
   { key: "expenses", label: "Expenses" },
+  { key: "branch-dashboard", label: "Branch dashboard", creditOnly: true },
+  {
+    key: "branch-stock-report",
+    label: "Branch stock report",
+    creditOnly: true,
+  },
   { key: "credit-branches", label: "Credit branches", creditOnly: true },
   { key: "branch-payments", label: "Branch payments", creditOnly: true },
   { key: "customers", label: "Customers" },
