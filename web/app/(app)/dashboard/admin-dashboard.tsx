@@ -13,7 +13,6 @@ import { AdminRevenueCharts } from "./components/admin/revenue-charts";
 import { AdminStatGrid } from "./components/admin/stat-grid";
 import { AdminStockAlertsTable } from "./components/admin/stock-alerts-table";
 import { AdminStockSection } from "./components/admin/stock-section";
-import { BranchFinancialControl } from "./components/admin/branch-financial-control";
 import { DashboardScopeNote } from "./components/admin/scope-note";
 import { DashboardError, DashboardLoading } from "./components/admin/status";
 import { DashboardPageHeader } from "./components/admin/page-header";
@@ -42,14 +41,9 @@ export function AdminDashboard({ mode = "organization" }: Props) {
   const singleBranchId = branchView && !allBranches ? viewBranchId : undefined;
   const hasStores = useAppStore((s) => s.user?.hasStores ?? true);
   const creditOrg = useAppStore((s) => s.user?.usesCreditBranches === true);
-  // What the branches owe is the organization's own receivable, so only its
-  // own Dashboard shows it.
-  const showBranchesOwe = !hasStores && creditOrg && !forBranches;
-  const {
-    data: branches,
-    isLoading: branchesLoading,
-    isError: branchesError,
-  } = useCreditBranches({ enabled: !hasStores && creditOrg });
+  const { data: branches } = useCreditBranches({
+    enabled: !hasStores && creditOrg,
+  });
   // What the branches still owe; a branch that paid ahead owes nothing.
   const branchesOwe = (branches ?? []).reduce(
     (sum, b) => sum + Math.max(b.balance, 0),
@@ -119,15 +113,10 @@ export function AdminDashboard({ mode = "organization" }: Props) {
         outstandingBalance={
           orgOwedByBranches ? outstandingBalance + branchesOwe : outstandingBalance
         }
-        outstandingHref={orgOwedByBranches ? "/credit-branches" : undefined}
+        outstandingHref={
+          orgOwedByBranches ? "/credit-branches/balances" : undefined
+        }
       />
-      {showBranchesOwe ? (
-        <BranchFinancialControl
-          branches={branches ?? []}
-          isLoading={branchesLoading}
-          isError={branchesError}
-        />
-      ) : null}
       <AdminRevenueCharts charts={charts} />
       {/* <AdminProductDistributionChart filters={filters} /> */}
       <AdminPerformanceCharts
