@@ -1,11 +1,15 @@
 "use client";
 
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Check, Pencil, X } from "lucide-react";
 
 import { BranchStatementCard } from "@/components/credit-branches/branch-statement-card";
 import { BranchPaymentStatusBadge } from "@/components/credit-branches/payment-status-badge";
 import { Pager } from "@/components/credit-branches/pager";
 import { Badge } from "@/components/ui/badge";
+import { useReadOnlyView } from "@/hooks/branch-view/use-branch-view";
+import { useSetBranchPrice } from "@/hooks/credit-branches/use-set-branch-price";
+import { useAppStore } from "@/store/app";
 import { StockBadge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -195,6 +199,100 @@ function Panel<T>({
 const muted = (text: string) => <span style={{ color: "var(--fg3)" }}>{text}</span>;
 const num = (text: string) => <span className="num">{text}</span>;
 
+/** What the branch sells one product at; the admin can change it in place. */
+function PriceCell({ branchId, row }: { branchId: string; row: Inventory }) {
+  const readOnly = useReadOnlyView();
+  const addToast = useAppStore((s) => s.addToast);
+  const addErrorToast = useAppStore((s) => s.addErrorToast);
+  const setPrice = useSetBranchPrice(branchId);
+  const current = toNumber(row.sellingPrice ?? row.product.sellingPrice);
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+
+  const save = async () => {
+    const next = parseFloat(value);
+    if (Number.isNaN(next) || next <= 0) {
+      addErrorToast({ title: "Enter a price above zero" });
+      return;
+    }
+    try {
+      await setPrice.mutateAsync({ productId: row.productId, sellingPrice: next });
+      addToast({ title: "Selling price updated" });
+      setEditing(false);
+    } catch (e) {
+      addErrorToast({
+        title: "Couldn't update the price",
+        sub: e instanceof Error ? e.message : "Something went wrong",
+      });
+    }
+  };
+
+  if (editing) {
+    return (
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+        <input
+          autoFocus
+          aria-label={`Selling price for ${row.product.name}`}
+          inputMode="decimal"
+          value={value}
+          onChange={(e) => setValue(e.target.value.replace(/[^0-9.]/g, ""))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void save();
+            if (e.key === "Escape") setEditing(false);
+          }}
+          style={{
+            width: 84,
+            height: 32,
+            padding: "0 8px",
+            textAlign: "right",
+            fontSize: 14,
+            color: "var(--fg1)",
+            background: "var(--input-bg)",
+            border: "1px solid var(--border-strong)",
+            borderRadius: 6,
+          }}
+        />
+        <button
+          type="button"
+          aria-label="Save price"
+          onClick={() => void save()}
+          disabled={setPrice.isPending}
+          className="dt-act"
+        >
+          <Check size={16} />
+        </button>
+        <button
+          type="button"
+          aria-label="Cancel"
+          onClick={() => setEditing(false)}
+          className="dt-act"
+        >
+          <X size={16} />
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+      <span className="num">{fmt(current)}</span>
+      {readOnly ? null : (
+        <button
+          type="button"
+          aria-label={`Change selling price for ${row.product.name}`}
+          className="dt-act"
+          onClick={() => {
+            setValue(String(current));
+            setEditing(true);
+          }}
+        >
+          <Pencil size={14} />
+        </button>
+      )}
+    </span>
+  );
+}
+
 function StockPanel({ id }: { id: string }) {
   return (
     <Panel<Inventory>
@@ -214,6 +312,11 @@ function StockPanel({ id }: { id: string }) {
         },
         { head: "Category", render: (r) => r.product.category?.name ?? muted("None") },
         { head: "Units", align: "right", render: (r) => num(r.quantity.toLocaleString()) },
+        {
+          head: "Sells at",
+          align: "right",
+          render: (r) => <PriceCell branchId={id} row={r} />,
+        },
         {
           head: "Level",
           render: (r) => <StockBadge qty={r.quantity} threshold={r.lowStockThreshold} />,
