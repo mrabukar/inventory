@@ -24,6 +24,8 @@ export interface Inventory {
   storeId: string;
   quantity: number;
   lowStockThreshold: number;
+  /** A credit branch's own selling price; null until it has one. */
+  sellingPrice?: number | string | null;
   createdAt: string;
   updatedAt: string;
   product: InventoryProduct;
