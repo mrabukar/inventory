@@ -291,7 +291,19 @@ export class SalesService {
     const lines = await Promise.all(
       dto.items.map(async (item) => {
         const product = await this.productsService.findOne(item.productId);
-        const unitPrice = Number(product.sellingPrice);
+        // A credit branch sells at its own price for the product, and until it
+        // has one, at the organization's.
+        const branchPrice = isCreditBranch
+          ? (
+              await this.prisma.inventory.findUnique({
+                where: {
+                  productId_storeId: { productId: product.id, storeId },
+                },
+                select: { sellingPrice: true },
+              })
+            )?.sellingPrice
+          : null;
+        const unitPrice = Number(branchPrice ?? product.sellingPrice);
         // A credit branch's cost is what it paid the organization, not the
         // organization's own cost of the product.
         const branchCost = isCreditBranch
