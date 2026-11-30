@@ -21,7 +21,7 @@ export class ReportsController {
   ) {}
 
   @Get("admin-dashboard")
-  @PageRead(["dashboard"])
+  @PageRead(["dashboard", "branch-dashboard"])
   getAdminDashboard(
     @Query() query: ReportQueryDto,
     @CurrentUser() user: CurrentUserPayload,
@@ -79,7 +79,7 @@ export class ReportsController {
   }
 
   @Get("stock-report")
-  @PageRead(["stock-report"], UserRole.branch_manager)
+  @PageRead(["stock-report", "branch-stock-report"], UserRole.branch_manager)
   getStockReport(
     @Query() query: ReportQueryDto,
     @CurrentUser() user: CurrentUserPayload,
@@ -88,7 +88,7 @@ export class ReportsController {
   }
 
   @Get("stock-report/export")
-  @PageRead(["stock-report"], UserRole.branch_manager)
+  @PageRead(["stock-report", "branch-stock-report"], UserRole.branch_manager)
   async exportStockReport(
     @Query() query: ReportExportQueryDto,
     @CurrentUser() user: CurrentUserPayload,
