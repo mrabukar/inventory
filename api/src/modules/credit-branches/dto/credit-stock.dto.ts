@@ -27,6 +27,13 @@ export class CreditStockItemDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   unitPrice!: number;
+
+  /** What the branch sells each unit at. Left out, it keeps its current price. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  sellingPrice?: number;
 }
 
 export class CreditStockDto {
