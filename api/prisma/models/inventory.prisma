@@ -8,6 +8,9 @@ model Inventory {
   organization      Organization @relation(fields: [organizationId], references: [id])
   quantity          Int          @default(0)
   lowStockThreshold Int          @default(5)
+  /// A credit branch's own selling price for this product. Null elsewhere, and
+  /// until one is set, when the product's selling price is used.
+  sellingPrice      Decimal?     @db.Decimal(10, 2)
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
