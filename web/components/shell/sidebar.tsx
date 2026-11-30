@@ -150,13 +150,14 @@ function buildAdminNav(
           exclude: [
             "/credit-branches/payments",
             "/credit-branches/dashboard",
+            "/credit-branches/balances",
             "/credit-branches/stock-report",
           ],
         },
         {
-          href: "/credit-branches/stock-report",
-          label: "Stock Report",
-          icon: FileBarChart2,
+          href: "/credit-branches/balances",
+          label: "Balances",
+          icon: HandCoins,
         },
         {
           href: "/credit-branches/payments",
@@ -169,6 +170,11 @@ function buildAdminNav(
           label: "Sale approvals",
           icon: ClipboardCheck,
           badge: pendingSales,
+        },
+        {
+          href: "/credit-branches/stock-report",
+          label: "Stock Report",
+          icon: FileBarChart2,
         },
       ],
     });
