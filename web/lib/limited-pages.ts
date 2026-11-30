@@ -41,10 +41,26 @@ export const LIMITED_PAGES: LimitedPage[] = [
     creditOnly: true,
   },
   {
+    key: "branch-dashboard",
+    label: "Branch dashboard",
+    href: "/credit-branches/dashboard",
+    creditOnly: true,
+  },
+  {
+    key: "branch-stock-report",
+    label: "Branch stock report",
+    href: "/credit-branches/stock-report",
+    creditOnly: true,
+  },
+  {
     key: "credit-branches",
     label: "Credit branches",
     href: "/credit-branches",
-    exclude: ["/credit-branches/payments"],
+    exclude: [
+      "/credit-branches/payments",
+      "/credit-branches/dashboard",
+      "/credit-branches/stock-report",
+    ],
     creditOnly: true,
   },
   {
