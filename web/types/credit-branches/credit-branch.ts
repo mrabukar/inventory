@@ -90,6 +90,8 @@ export interface CreditStockItemInput {
   productId: string;
   quantity: number;
   unitPrice: number;
+  /** What the branch sells each unit at. Left out, it keeps its current price. */
+  sellingPrice?: number;
 }
 
 export interface CreditStockInput {
