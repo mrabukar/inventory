@@ -223,6 +223,7 @@ export default function CreditBranchDetailPage() {
 
       {sheet === "credit" && (
         <CreditStockSheet
+          branchId={id}
           isSaving={creditStock.isPending}
           onClose={() => setSheet(null)}
           onSave={(input) => void handleCreditStock(input)}
