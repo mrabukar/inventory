@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from "@nestjs/common";
 import { UserRole } from "@prisma/client";
 import {
   CurrentUser,
@@ -37,7 +47,10 @@ export class InventoryController {
   }
 
   @Get("low-stock")
-  @PageRead(["dashboard", "inventory"], UserRole.branch_manager)
+  @PageRead(
+    ["dashboard", "branch-dashboard", "inventory"],
+    UserRole.branch_manager,
+  )
   findLowStock(
     @Query() query: InventoryAlertQueryDto,
     @CurrentUser() user: CurrentUserPayload,
@@ -46,7 +59,10 @@ export class InventoryController {
   }
 
   @Get("out-of-stock")
-  @PageRead(["dashboard", "inventory"], UserRole.branch_manager)
+  @PageRead(
+    ["dashboard", "branch-dashboard", "inventory"],
+    UserRole.branch_manager,
+  )
   findOutOfStock(
     @Query() query: InventoryAlertQueryDto,
     @CurrentUser() user: CurrentUserPayload,
@@ -55,7 +71,10 @@ export class InventoryController {
   }
 
   @Get()
-  @PageRead(["inventory", "warehouse", "purchases", "dashboard"], UserRole.branch_manager)
+  @PageRead(
+    ["inventory", "warehouse", "purchases", "dashboard", "branch-dashboard"],
+    UserRole.branch_manager,
+  )
   findAll(
     @Query() query: InventoryQueryDto,
     @CurrentUser() user: CurrentUserPayload,
