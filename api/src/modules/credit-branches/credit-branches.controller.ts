@@ -33,6 +33,7 @@ export class CreditBranchesController {
   @PageRead([
     "dashboard",
     "branch-dashboard",
+    "branch-balances",
     "branch-stock-report",
     "sales",
     "inventory",
