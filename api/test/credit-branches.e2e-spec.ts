@@ -208,6 +208,162 @@ describeDb("Credit branches (PostgreSQL)", () => {
     expect(branch.totalPaid).toBe(50);
   });
 
+  describe("a branch's own selling price", () => {
+    const branchPrice = async (storeId: string) =>
+      Number(
+        (
+          await prisma.inventory.findUnique({
+            where: { productId_storeId: { productId, storeId } },
+          })
+        )?.sellingPrice,
+      );
+
+    it("sets the price when crediting, and the branch sells at it, not at the organization's", async () => {
+      const { store, manager } = await makeBranch();
+      await inOrg(() =>
+        creditBranches.creditStock(
+          store.id,
+          {
+            items: [
+              { productId, quantity: 10, unitPrice: 10, sellingPrice: 22 },
+            ],
+          },
+          admin,
+        ),
+      );
+      expect(await branchPrice(store.id)).toBe(22);
+
+      const sale = await inOrg(() =>
+        sales.create(
+          { items: [{ productId, quantitySold: 2 }], saleDate: today },
+          manager,
+        ),
+      );
+      // 2 × the branch's 22, not the organization's 15.
+      expect(Number(sale.totalAmount)).toBe(44);
+      expect(Number(sale.items[0].unitPrice)).toBe(22);
+      // Its cost stays what it paid, and is hidden from the manager's response.
+      const line = await prisma.saleItem.findFirst({
+        where: { saleId: sale.id },
+      });
+      expect(Number(line?.unitPurchasePrice)).toBe(10);
+    });
+
+    it("keeps the branch's price when a later credit sets none, and takes a new one when it does", async () => {
+      const { store } = await makeBranch();
+      const credit = (extra: { sellingPrice?: number }) =>
+        inOrg(() =>
+          creditBranches.creditStock(
+            store.id,
+            { items: [{ productId, quantity: 5, unitPrice: 10, ...extra }] },
+            admin,
+          ),
+        );
+      await credit({ sellingPrice: 18 });
+      await credit({});
+      expect(await branchPrice(store.id)).toBe(18);
+      await credit({ sellingPrice: 25 });
+      expect(await branchPrice(store.id)).toBe(25);
+    });
+
+    it("falls back to the organization's price when the branch has none", async () => {
+      const { store, manager } = await makeBranch();
+      await inOrg(() =>
+        creditBranches.creditStock(
+          store.id,
+          { items: [{ productId, quantity: 5, unitPrice: 10 }] },
+          admin,
+        ),
+      );
+      expect(await branchPrice(store.id)).toBe(15);
+      await prisma.inventory.update({
+        where: { productId_storeId: { productId, storeId: store.id } },
+        data: { sellingPrice: null },
+      });
+      const sale = await inOrg(() =>
+        sales.create(
+          { items: [{ productId, quantitySold: 1 }], saleDate: today },
+          manager,
+        ),
+      );
+      expect(Number(sale.items[0].unitPrice)).toBe(15);
+    });
+
+    it("refuses a price below what the branch pays", async () => {
+      const { store } = await makeBranch();
+      await expect(
+        inOrg(() =>
+          creditBranches.creditStock(
+            store.id,
+            {
+              items: [
+                { productId, quantity: 5, unitPrice: 10, sellingPrice: 9 },
+              ],
+            },
+            admin,
+          ),
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("lets the admin change it later, but not below what the branch paid, and old sales keep their price", async () => {
+      const { store, manager } = await makeBranch();
+      await inOrg(() =>
+        creditBranches.creditStock(
+          store.id,
+          {
+            items: [
+              { productId, quantity: 10, unitPrice: 10, sellingPrice: 20 },
+            ],
+          },
+          admin,
+        ),
+      );
+      const sale = await inOrg(() =>
+        sales.create(
+          { items: [{ productId, quantitySold: 1 }], saleDate: today },
+          manager,
+        ),
+      );
+
+      await inOrg(() =>
+        creditBranches.setBranchSellingPrice(store.id, productId, 30, admin),
+      );
+      expect(await branchPrice(store.id)).toBe(30);
+      await expect(
+        inOrg(() =>
+          creditBranches.setBranchSellingPrice(
+            store.id,
+            productId,
+            9.99,
+            admin,
+          ),
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const next = await inOrg(() =>
+        sales.create(
+          { items: [{ productId, quantitySold: 1 }], saleDate: today },
+          manager,
+        ),
+      );
+      expect(Number(next.items[0].unitPrice)).toBe(30);
+      const earlier = await prisma.saleItem.findFirst({
+        where: { saleId: sale.id },
+      });
+      expect(Number(earlier?.unitPrice)).toBe(20);
+    });
+
+    it("won't set a price for a product the branch doesn't hold", async () => {
+      const { store } = await makeBranch();
+      await expect(
+        inOrg(() =>
+          creditBranches.setBranchSellingPrice(store.id, productId, 20, admin),
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   it("refuses to credit more than the warehouse has", async () => {
     const { store } = await makeBranch();
     await expect(
@@ -996,12 +1152,47 @@ describeDb("Credit branches (PostgreSQL)", () => {
         expect(low.data.map((row) => row.storeId)).toContain(b.store.id);
       });
 
-      it("keeps the stock report on one store, ignoring all branches", async () => {
+      it("gives the stock report for the organization, one branch, or every branch together", async () => {
+        const { a, b } = await twoBranchesWithSales();
+        const unitsHeld = async (storeId: string) =>
+          (
+            await prisma.inventory.aggregate({
+              where: { storeId, productId },
+              _sum: { quantity: true },
+            })
+          )._sum.quantity ?? 0;
+        const row = (report: {
+          products: {
+            productId: string;
+            inStock: number;
+            purchaseDevices: number;
+          }[];
+        }) => report.products.find((p) => p.productId === productId);
+
         const own = await inOrg(() => reports.getStockReport(range, admin));
+        const forA = await inOrg(() =>
+          reports.getStockReport({ ...range, storeId: a.store.id }, admin),
+        );
+        const forB = await inOrg(() =>
+          reports.getStockReport({ ...range, storeId: b.store.id }, admin),
+        );
         const all = await inOrg(() =>
           reports.getStockReport({ ...range, storeId: "all" }, admin),
         );
-        expect(all.filters.storeId).toBe(own.filters.storeId);
+
+        expect(all.filters.storeId).toBe("all");
+        expect(own.filters.storeId).not.toBe("all");
+        expect(row(forA)?.inStock).toBe(await unitsHeld(a.store.id));
+        expect(row(forB)?.inStock).toBe(await unitsHeld(b.store.id));
+        // Together, the branches hold what each holds and bought what each bought.
+        expect(row(all)?.inStock).toBeGreaterThanOrEqual(
+          (row(forA)?.inStock ?? 0) + (row(forB)?.inStock ?? 0),
+        );
+        expect(row(all)?.purchaseDevices).toBeGreaterThanOrEqual(
+          (row(forA)?.purchaseDevices ?? 0) + (row(forB)?.purchaseDevices ?? 0),
+        );
+        // The organization's own report is not the branches'.
+        expect(row(own)?.inStock).not.toBe(row(all)?.inStock);
       });
 
       it("lists the stock credited to one branch or to all of them", async () => {
@@ -1242,6 +1433,29 @@ describeDb("Credit branches (PostgreSQL)", () => {
         customers.getBalance(a.customer.id, a.manager),
       );
       expect(balance.balance).toBe(35);
+    });
+
+    it("counts a sale in full as revenue but only what was paid as money collected", async () => {
+      const a = await makeBilledBranch();
+      const other = await makeBilledBranch();
+      await sellTo(a.manager, a.customer.id, 4, 25); // $60, $25 now
+      await inOrg(() =>
+        payments.create(
+          { customerId: a.customer.id, amount: 10, paidAt: today },
+          a.manager,
+        ),
+      );
+
+      const range = { fromDate: today, toDate: today };
+      const first = await inOrg(() =>
+        reports.getAdminDashboard({ ...range, storeId: a.store.id }, admin),
+      );
+      expect(first.summary.totalRevenue).toBe(60);
+      expect(first.summary.collected).toBe(35); // $25 at the sale + $10 later
+      const second = await inOrg(() =>
+        reports.getAdminDashboard({ ...range, storeId: other.store.id }, admin),
+      );
+      expect(second.summary.collected).toBe(0);
     });
 
     it("lets a branch sell only to its own customers, and keeps the organization off them", async () => {
