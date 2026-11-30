@@ -22,6 +22,7 @@ import { CreateBranchReturnDto } from "./dto/create-branch-return.dto";
 import { CreateCreditBranchDto } from "./dto/create-credit-branch.dto";
 import { CreditedStockQueryDto } from "./dto/credited-stock-query.dto";
 import { CreditStockDto } from "./dto/credit-stock.dto";
+import { SetBranchPriceDto } from "./dto/set-branch-price.dto";
 import { UpdateCreditBranchDto } from "./dto/update-credit-branch.dto";
 
 @Controller("credit-branches")
@@ -31,6 +32,8 @@ export class CreditBranchesController {
   @Get()
   @PageRead([
     "dashboard",
+    "branch-dashboard",
+    "branch-stock-report",
     "sales",
     "inventory",
     "financial",
@@ -113,6 +116,22 @@ export class CreditBranchesController {
     @CurrentUser() user: CurrentUserPayload,
   ) {
     return this.creditBranches.creditStock(id, dto, user);
+  }
+
+  @Patch(":id/prices/:productId")
+  @Roles(UserRole.admin)
+  setBranchPrice(
+    @Param("id") id: string,
+    @Param("productId") productId: string,
+    @Body() dto: SetBranchPriceDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.creditBranches.setBranchSellingPrice(
+      id,
+      productId,
+      dto.sellingPrice,
+      user,
+    );
   }
 
   @Post(":id/returns")
