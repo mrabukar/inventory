@@ -12,6 +12,8 @@ interface ReportFilterBarProps {
   showStoreFilter?: boolean;
   /** Fonex / All branches / a branch, for a credit organization's admin. */
   showBranchScope?: boolean;
+  /** Offer the organization itself in the branch selector (default). */
+  branchScopeIncludesOwn?: boolean;
   disabled?: boolean;
 }
 
@@ -20,12 +22,18 @@ export function ReportFilterBar({
   showCategoryFilter = false,
   showStoreFilter = true,
   showBranchScope = false,
+  branchScopeIncludesOwn = true,
   disabled = false,
 }: ReportFilterBarProps) {
   return (
     <div style={{ display: "flex", gap: 10 }}>
       <DateRangeFilter filters={filters} disabled={disabled} />
-      {showBranchScope ? <BranchScopeSelect disabled={disabled} /> : null}
+      {showBranchScope ? (
+        <BranchScopeSelect
+          includeOwn={branchScopeIncludesOwn}
+          disabled={disabled}
+        />
+      ) : null}
       {showStoreFilter ? (
         <StoreFilter filters={filters} disabled={disabled} />
       ) : null}
