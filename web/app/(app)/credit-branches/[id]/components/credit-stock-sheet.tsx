@@ -24,20 +24,39 @@ interface LineRow {
   key: number;
   productId?: string;
   qty: string;
+  /** What the branch pays the organization per unit. */
   price: string;
+  /** What the branch sells each unit at. */
+  sell: string;
 }
 
 let nextKey = 1;
-const newRow = (): LineRow => ({ key: nextKey++, qty: "", price: "" });
+const newRow = (): LineRow => ({ key: nextKey++, qty: "", price: "", sell: "" });
 
 interface Props {
+  /** The branch being credited, to show the prices it already sells at. */
+  branchId: string;
   isSaving: boolean;
   onClose: () => void;
   onSave: (input: CreditStockInput) => void;
 }
 
-export function CreditStockSheet({ isSaving, onClose, onSave }: Props) {
+export function CreditStockSheet({
+  branchId,
+  isSaving,
+  onClose,
+  onSave,
+}: Props) {
   const { data, isLoading } = useInventory({ limit: 100 });
+  const { data: held } = useInventory({ storeId: branchId, limit: 100 });
+  // What the branch already sells each product at, kept unless changed here.
+  const branchPrices = useMemo(
+    () =>
+      new Map(
+        (held?.data ?? []).map((row) => [row.productId, row.sellingPrice] as const),
+      ),
+    [held],
+  );
   const [rows, setRows] = useState<LineRow[]>([newRow()]);
   const [note, setNote] = useState("");
   const [recordPayment, setRecordPayment] = useState(false);
@@ -68,9 +87,22 @@ export function CreditStockSheet({ isSaving, onClose, onSave }: Props) {
 
   const pickProduct = (key: number, productId: string | undefined) => {
     const stock = productId ? stockByProduct.get(productId) : undefined;
+    const current = productId ? branchPrices.get(productId) : undefined;
     setRow(key, {
       productId,
-      price: stock ? String(toNumber(stock.product.sellingPrice)) : "",
+      // The product's average cost to the organization; the admin raises it to
+      // add the organization's margin.
+      price:
+        stock?.product.averageCost != null
+          ? String(Number(toNumber(stock.product.averageCost).toFixed(2)))
+          : "",
+      // The branch's own price if it has one, otherwise the product's.
+      sell:
+        current != null
+          ? String(toNumber(current))
+          : stock
+            ? String(toNumber(stock.product.sellingPrice))
+            : "",
     });
   };
 
@@ -80,6 +112,25 @@ export function CreditStockSheet({ isSaving, onClose, onSave }: Props) {
     if (!row.productId || Number.isNaN(qty) || Number.isNaN(price)) return sum;
     return sum + qty * price;
   }, 0);
+
+  const marginNote = (row: LineRow) => {
+    const pay = parseFloat(row.price);
+    const sell = parseFloat(row.sell);
+    if (!row.productId || Number.isNaN(pay) || Number.isNaN(sell)) return null;
+    const margin = sell - pay;
+    return (
+      <p
+        className={cn(
+          "text-xs",
+          margin < 0 ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
+        {margin < 0
+          ? `Sells ${fmt(-margin)} below its cost price`
+          : `The branch keeps ${fmt(margin)} on each unit`}
+      </p>
+    );
+  };
 
   const save = () => {
     const items: CreditStockInput["items"] = [];
@@ -95,6 +146,15 @@ export function CreditStockSheet({ isSaving, onClose, onSave }: Props) {
         setError("Enter a valid price for every line");
         return;
       }
+      const sellingPrice = parseFloat(row.sell);
+      if (Number.isNaN(sellingPrice) || sellingPrice <= 0) {
+        setError("Enter the price the branch sells at for every line");
+        return;
+      }
+      if (sellingPrice < unitPrice) {
+        setError("The selling price can't be below the cost price");
+        return;
+      }
       const stock = stockByProduct.get(row.productId);
       if (stock && quantity > stock.quantity) {
         setError(
@@ -102,7 +162,12 @@ export function CreditStockSheet({ isSaving, onClose, onSave }: Props) {
         );
         return;
       }
-      items.push({ productId: row.productId, quantity, unitPrice });
+      items.push({
+        productId: row.productId,
+        quantity,
+        unitPrice,
+        sellingPrice,
+      });
     }
     if (items.length === 0) {
       setError("Add at least one product");
@@ -152,6 +217,10 @@ export function CreditStockSheet({ isSaving, onClose, onSave }: Props) {
         </div>
       ) : null}
 
+      <p className="mb-3 text-sm text-muted-foreground">
+        Prices fill in from the product. Change them for this branch.
+      </p>
+
       <div className="mb-4 flex flex-col gap-3">
         {rows.map((row) => (
           <div
@@ -181,7 +250,7 @@ export function CreditStockSheet({ isSaving, onClose, onSave }: Props) {
                 </button>
               ) : null}
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <div className="grid gap-1">
                 <label className="text-xs font-medium text-muted-foreground">
                   Quantity
@@ -197,7 +266,7 @@ export function CreditStockSheet({ isSaving, onClose, onSave }: Props) {
               </div>
               <div className="grid gap-1">
                 <label className="text-xs font-medium text-muted-foreground">
-                  Price per unit
+                  Cost price
                 </label>
                 <input
                   className={inputCls}
@@ -210,7 +279,23 @@ export function CreditStockSheet({ isSaving, onClose, onSave }: Props) {
                   }
                 />
               </div>
+              <div className="grid gap-1">
+                <label className="text-xs font-medium text-muted-foreground">
+                  Selling price
+                </label>
+                <input
+                  className={inputCls}
+                  inputMode="decimal"
+                  value={row.sell}
+                  onChange={(e) =>
+                    setRow(row.key, {
+                      sell: e.target.value.replace(/[^0-9.]/g, ""),
+                    })
+                  }
+                />
+              </div>
             </div>
+            {marginNote(row)}
           </div>
         ))}
 
