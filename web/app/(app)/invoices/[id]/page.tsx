@@ -9,6 +9,7 @@ import { InvoiceDocument } from "@/components/invoices/invoice-document";
 import { Button } from "@/components/ui/button";
 import { useInvoice } from "@/hooks/invoices/use-invoices";
 import {
+  fetchBranchLogoBlob,
   fetchOrganizationLogoBlob,
   fetchOrganizationSignatureBlob,
   fetchOrganizationStampBlob,
@@ -41,10 +42,11 @@ export default function InvoiceDetailPage() {
   const [signatureUrl, setSignatureUrl] = useState<string | null>(null);
 
   // A credit branch's invoice doesn't carry the organization's logo, stamp or
-  // signature: the branch is its own business.
+  // signature: the branch is its own business, and may have a logo of its own.
   const isBranchInvoice = invoice?.sale.store?.type === "credit";
+  const branchId = isBranchInvoice ? (invoice?.sale.store?.id ?? null) : null;
   const logoKey = isBranchInvoice
-    ? null
+    ? (invoice?.sale.store?.logoKey ?? null)
     : (invoice?.organization.logoKey ?? null);
   const stampKey = isBranchInvoice
     ? null
@@ -67,7 +69,10 @@ export default function InvoiceDetailPage() {
     if (!logoKey) return;
     let active = true;
     let objectUrl: string | null = null;
-    void fetchOrganizationLogoBlob("current", undefined, null).then((url) => {
+    const load = branchId
+      ? fetchBranchLogoBlob(branchId, logoKey)
+      : fetchOrganizationLogoBlob("current", undefined, null);
+    void load.then((url) => {
       if (!active) {
         if (url) URL.revokeObjectURL(url);
         return;
@@ -79,7 +84,7 @@ export default function InvoiceDetailPage() {
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [logoKey]);
+  }, [logoKey, branchId]);
 
   useEffect(() => {
     if (!stampKey) return;
