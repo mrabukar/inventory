@@ -28,6 +28,8 @@ export interface InvoiceStore {
   evcNumber: string | null;
   edahabNumber: string | null;
   accountNumber: string | null;
+  /** The branch's own logo (an object storage key), if it has one. */
+  logoKey?: string | null;
 }
 
 export interface InvoiceSale {
