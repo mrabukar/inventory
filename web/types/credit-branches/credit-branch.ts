@@ -7,6 +7,9 @@ export interface BranchDetails {
   evcNumber: string | null;
   edahabNumber: string | null;
   accountNumber: string | null;
+  /** The branch's own logo for its invoices (an object storage key). */
+  logoKey?: string | null;
+  logoUpdatedAt?: string | null;
   /** The branch's invoice numbers read "PREFIX-0001". */
   invoicePrefix: string | null;
   /** The next invoice number to hand out; above 1 once an invoice has been issued. */
