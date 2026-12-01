@@ -1,4 +1,5 @@
 import { apiFetch } from "@/service/client";
+import { apiDelete, apiUpload } from "@/service/upload";
 import type {
   BranchCredit,
   BranchStatement,
@@ -65,6 +66,16 @@ export function creditStock(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export function uploadBranchLogo(id: string, file: File): Promise<CreditBranch> {
+  const formData = new FormData();
+  formData.append("logo", file);
+  return apiUpload<CreditBranch>(`/api/credit-branches/${id}/logo`, formData);
+}
+
+export function deleteBranchLogo(id: string): Promise<CreditBranch> {
+  return apiDelete<CreditBranch>(`/api/credit-branches/${id}/logo`);
 }
 
 export function setBranchSellingPrice(
