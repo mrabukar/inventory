@@ -33,6 +33,7 @@ const invoiceInclude = {
           evcNumber: true,
           edahabNumber: true,
           accountNumber: true,
+          logoKey: true,
         },
       },
     },
