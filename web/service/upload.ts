@@ -115,3 +115,28 @@ export async function fetchOrganizationSignatureBlob(
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }
+
+/** A credit branch's own logo, shown on its invoices. */
+export function branchLogoUrl(
+  branchId: string,
+  logoUpdatedAt?: string | null,
+): string {
+  const base = `${getApiBaseUrl()}/api/credit-branches/${branchId}/logo`;
+  if (!logoUpdatedAt) return base;
+  return `${base}?v=${encodeURIComponent(logoUpdatedAt)}`;
+}
+
+export async function fetchBranchLogoBlob(
+  branchId: string,
+  logoUpdatedAt?: string | null,
+): Promise<string | null> {
+  const res = await fetch(branchLogoUrl(branchId, logoUpdatedAt), {
+    credentials: "include",
+  });
+  if (!res.ok) {
+    return null;
+  }
+
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
