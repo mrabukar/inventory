@@ -19,6 +19,9 @@ import { DashboardPageHeader } from "./components/admin/page-header";
 import { ALL_BRANCHES } from "@/lib/branch-scope";
 import { useAppStore } from "@/store/app";
 
+/** The one-line note saying what each view adds up. Hidden for now; set to true to bring it back. */
+const SHOW_SCOPE_NOTE = false;
+
 interface Props {
   /**
    * "organization" is the main Dashboard: the organization's own data, and it
@@ -98,7 +101,7 @@ export function AdminDashboard({ mode = "organization" }: Props) {
     <>
       {header}
 
-      {!hasStores && creditOrg ? (
+      {SHOW_SCOPE_NOTE && !hasStores && creditOrg ? (
         <DashboardScopeNote
           scope={
             singleBranchId ? "branch" : forBranches ? "all" : "organization"
