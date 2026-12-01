@@ -8,7 +8,14 @@ import {
   Patch,
   Post,
   Query,
+  Delete,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import type { Response } from "express";
+import { memoryStorage } from "multer";
 import { UserRole } from "@prisma/client";
 import {
   CurrentUser,
@@ -16,6 +23,8 @@ import {
 } from "../../common/decorators/current-user.decorator";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { PageRead } from "../../common/decorators/page-access.decorator";
+import { ORGANIZATION_LOGO_MAX_BYTES } from "../../common/storage/organization-logo.constants";
+import { BranchLogoService } from "./branch-logo.service";
 import { CreditBranchesService } from "./credit-branches.service";
 import { BranchStatementQueryDto } from "./dto/branch-statement-query.dto";
 import { CreateBranchReturnDto } from "./dto/create-branch-return.dto";
@@ -27,7 +36,10 @@ import { UpdateCreditBranchDto } from "./dto/update-credit-branch.dto";
 
 @Controller("credit-branches")
 export class CreditBranchesController {
-  constructor(private readonly creditBranches: CreditBranchesService) {}
+  constructor(
+    private readonly creditBranches: CreditBranchesService,
+    private readonly branchLogo: BranchLogoService,
+  ) {}
 
   @Get()
   @PageRead([
@@ -106,6 +118,44 @@ export class CreditBranchesController {
     @CurrentUser() user: CurrentUserPayload,
   ) {
     return this.creditBranches.updateBranch(id, dto, user);
+  }
+
+  @Post(":id/logo")
+  @Roles(UserRole.admin, UserRole.branch_manager)
+  @UseInterceptors(
+    FileInterceptor("logo", {
+      storage: memoryStorage(),
+      limits: { fileSize: ORGANIZATION_LOGO_MAX_BYTES },
+    }),
+  )
+  uploadLogo(
+    @Param("id") id: string,
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.branchLogo.upload(id, user, file);
+  }
+
+  @Delete(":id/logo")
+  @Roles(UserRole.admin, UserRole.branch_manager)
+  deleteLogo(@Param("id") id: string, @CurrentUser() user: CurrentUserPayload) {
+    return this.branchLogo.remove(id, user);
+  }
+
+  @Get(":id/logo")
+  @PageRead(
+    ["credit-branches", "invoices", "payments", "customers"],
+    UserRole.branch_manager,
+  )
+  async getLogo(
+    @Param("id") id: string,
+    @CurrentUser() user: CurrentUserPayload,
+    @Res() res: Response,
+  ) {
+    const object = await this.branchLogo.getObject(id, user);
+    res.setHeader("Content-Type", object.contentType);
+    res.setHeader("Cache-Control", "private, max-age=300");
+    res.send(object.body);
   }
 
   @Post(":id/credits")
