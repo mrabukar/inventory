@@ -13,11 +13,14 @@ import {
 } from "@nestjs/common";
 import { UserRole } from "@prisma/client";
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import type { CurrentUserPayload } from "../src/common/decorators/current-user.decorator";
 import { TenantContextService } from "../src/common/tenant/tenant-context.service";
 import { TenantStoreResolver } from "../src/common/tenant/tenant-store-resolver.service";
 import { todayCalendarDate } from "../src/common/utils/app-timezone.util";
+import { OrganizationLogoService } from "../src/common/storage/organization-logo.service";
 import { BranchPaymentsService } from "../src/modules/branch-payments/branch-payments.service";
+import { BranchLogoService } from "../src/modules/credit-branches/branch-logo.service";
 import { CreditBranchesService } from "../src/modules/credit-branches/credit-branches.service";
 import { CustomersService } from "../src/modules/customers/customers.service";
 import { InventoryService } from "../src/modules/inventory/inventory.service";
@@ -52,6 +55,9 @@ describeDb("Credit branches (PostgreSQL)", () => {
   let invoices: InvoicesService;
   let payments: PaymentsService;
   let reports: ReportsService;
+  let branchLogo: BranchLogoService;
+  // Logos are kept in memory here instead of in object storage.
+  const files = new Map<string, { body: Buffer; contentType: string }>();
 
   let organizationId: string;
   let productId: string;
@@ -136,6 +142,22 @@ describeDb("Credit branches (PostgreSQL)", () => {
     invoices = new InvoicesService(prisma);
     payments = new PaymentsService(prisma);
     customers = new CustomersService(prisma, payments);
+    const storage = {
+      putObject: (key: string, body: Buffer, contentType: string) => {
+        files.set(key, { body, contentType });
+        return Promise.resolve();
+      },
+      getObject: (key: string) => Promise.resolve(files.get(key) ?? null),
+      deleteObject: (key: string) => {
+        files.delete(key);
+        return Promise.resolve();
+      },
+    };
+    branchLogo = new BranchLogoService(
+      prisma,
+      storage as never,
+      new OrganizationLogoService(storage as never, prisma),
+    );
 
     const org = await prisma.organization.create({
       data: {
@@ -744,6 +766,93 @@ describeDb("Credit branches (PostgreSQL)", () => {
       expect(invoice.sale.store.edahabNumber).toBe(`EDH-${a.prefix}`);
       expect(invoice.sale.store.accountNumber).toBe(`ACC-${a.prefix}`);
       expect(invoice.sale.store.phone).toBe("061111");
+    });
+
+    describe("a branch's own logo", () => {
+      const png = () =>
+        sharp({
+          create: {
+            width: 320,
+            height: 120,
+            channels: 3,
+            background: "#336699",
+          },
+        })
+          .png()
+          .toBuffer();
+      const upload = async (
+        user: CurrentUserPayload,
+        storeId: string,
+        buffer: Buffer,
+        mimetype = "image/png",
+      ) =>
+        inOrg(() =>
+          branchLogo.upload(storeId, user, {
+            buffer,
+            size: buffer.length,
+            mimetype,
+          } as Express.Multer.File),
+        );
+
+      it("lets the branch's manager and the admin set it, and puts it on the branch's invoices", async () => {
+        const a = await makeBilledBranch();
+        const sale = await sellTo(a.manager, a.customer.id, 1);
+
+        const saved = await upload(a.manager, a.store.id, await png());
+        expect(saved.logoKey).toContain(a.store.id);
+        expect(saved.logoUpdatedAt).not.toBeNull();
+
+        const invoice = await inOrg(() =>
+          invoices.findOne(sale.invoice!.id, a.manager),
+        );
+        expect(invoice.sale.store.logoKey).toBe(saved.logoKey);
+
+        const object = await inOrg(() =>
+          branchLogo.getObject(a.store.id, admin),
+        );
+        expect(object.contentType).toBe("image/png");
+        expect(object.body.length).toBeGreaterThan(0);
+
+        // The admin can replace it.
+        const replaced = await upload(admin, a.store.id, await png());
+        expect(replaced.logoKey).toBe(saved.logoKey);
+      });
+
+      it("keeps a manager to their own branch and refuses a file that isn't an image", async () => {
+        const a = await makeBilledBranch();
+        const b = await makeBilledBranch();
+
+        await expect(
+          upload(a.manager, b.store.id, await png()),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(
+          upload(
+            a.manager,
+            a.store.id,
+            Buffer.from("not an image"),
+            "text/plain",
+          ),
+        ).rejects.toBeInstanceOf(BadRequestException);
+        await expect(
+          inOrg(() => branchLogo.getObject(b.store.id, a.manager)),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      });
+
+      it("takes the logo off again and has none until one is set", async () => {
+        const a = await makeBilledBranch();
+        await expect(
+          inOrg(() => branchLogo.getObject(a.store.id, admin)),
+        ).rejects.toBeInstanceOf(NotFoundException);
+
+        await upload(a.manager, a.store.id, await png());
+        const removed = await inOrg(() =>
+          branchLogo.remove(a.store.id, a.manager),
+        );
+        expect(removed.logoKey).toBeNull();
+        await expect(
+          inOrg(() => branchLogo.getObject(a.store.id, admin)),
+        ).rejects.toBeInstanceOf(NotFoundException);
+      });
     });
 
     it("keeps a branch manager to their own branch's invoices", async () => {
