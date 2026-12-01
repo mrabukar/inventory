@@ -20,6 +20,9 @@ model Store {
   evcNumber      String?
   edahabNumber   String?
   accountNumber  String?
+  /// A credit branch's own logo for its invoices (an object storage key).
+  logoKey        String?
+  logoUpdatedAt  DateTime?
   /// Credit branches number their own invoices ("TEST-0001"): a prefix, and
   /// the next number to hand out. Unused by standard branches.
   invoicePrefix     String?
