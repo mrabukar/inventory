@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Dialog } from "radix-ui";
 import { X } from "lucide-react";
 
+import { BranchLogoField } from "@/components/credit-branches/branch-logo-field";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type {
@@ -192,6 +193,13 @@ export function CreditBranchModal({
               The branch is its own business, so its invoices use these details
               instead of the organization&apos;s.
             </p>
+            {isEdit && initial ? (
+              <BranchLogoField
+                branchId={initial.id}
+                hasLogo={Boolean(initial.logoKey)}
+                logoUpdatedAt={initial.logoUpdatedAt}
+              />
+            ) : null}
             <Field label="Phone">
               <input
                 className={inputCls}
