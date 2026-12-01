@@ -31,7 +31,8 @@ export function InvoiceDocument({
   const store = sale.store;
   const isBranch = store?.type === "credit";
   const seller = isBranch && store ? store : org;
-  const showLogo = isBranch ? null : logoUrl;
+  // The page loads the right logo: the branch's own for a branch, else the organization's.
+  const showLogo = logoUrl;
   const showStamp = isBranch ? null : stampUrl;
   const showSignature = isBranch ? null : signatureUrl;
   const payToEntries: { label: string; value: string }[] = [
