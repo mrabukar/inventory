@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Dialog } from "radix-ui";
 import { X } from "lucide-react";
 
+import { BranchLogoField } from "@/components/credit-branches/branch-logo-field";
 import { Button } from "@/components/ui/button";
 import type {
   CreditBranch,
@@ -59,6 +60,12 @@ export function InvoiceDetailsDialog({
               you. Leave one empty to remove it.
             </Dialog.Description>
           </div>
+
+          <BranchLogoField
+            branchId={branch.id}
+            hasLogo={Boolean(branch.logoKey)}
+            logoUpdatedAt={branch.logoUpdatedAt}
+          />
 
           <div className="grid gap-4">
             {fields.map(({ key, label }) => (
