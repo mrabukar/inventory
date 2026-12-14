@@ -4,6 +4,7 @@ import type {
   CreatePaymentInput,
   Payment,
   PaymentListQuery,
+  ReversePaymentInput,
 } from "@/types/payments/payment";
 
 function toQueryString(params: PaymentListQuery = {}): string {
@@ -27,6 +28,16 @@ export function listPayments(
 
 export function createPayment(input: CreatePaymentInput): Promise<Payment> {
   return apiFetch<Payment>("/api/payments", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function reversePayment(
+  id: string,
+  input: ReversePaymentInput,
+): Promise<Payment> {
+  return apiFetch<Payment>(`/api/payments/${id}/reverse`, {
     method: "POST",
     body: JSON.stringify(input),
   });
