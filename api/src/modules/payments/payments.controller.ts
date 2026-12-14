@@ -4,6 +4,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Query,
 } from "@nestjs/common";
@@ -16,6 +17,7 @@ import { Roles } from "../../common/decorators/roles.decorator";
 import { PageRead } from "../../common/decorators/page-access.decorator";
 import { CreatePaymentDto } from "./dto/create-payment.dto";
 import { PaymentQueryDto } from "./dto/payment-query.dto";
+import { ReversePaymentDto } from "./dto/reverse-payment.dto";
 import { PaymentsService } from "./payments.service";
 
 @Roles(UserRole.admin, UserRole.branch_manager)
@@ -39,5 +41,15 @@ export class PaymentsController {
     @CurrentUser() user: CurrentUserPayload,
   ) {
     return this.paymentsService.create(dto, user);
+  }
+
+  @Post(":id/reverse")
+  @HttpCode(HttpStatus.OK)
+  reverse(
+    @Param("id") id: string,
+    @Body() dto: ReversePaymentDto,
+    @CurrentUser() user: CurrentUserPayload,
+  ) {
+    return this.paymentsService.reverse(id, dto, user);
   }
 }
