@@ -5,7 +5,11 @@ import {
   useBranchScoped,
   useViewBranchId,
 } from "@/hooks/branch-view/use-branch-view";
-import { createPayment, listPayments } from "@/service/payments/payments";
+import {
+  createPayment,
+  listPayments,
+  reversePayment,
+} from "@/service/payments/payments";
 import {
   getCustomerBalance,
   getCustomerStatement,
@@ -13,7 +17,9 @@ import {
 } from "@/service/customers/billing";
 import type {
   CreatePaymentInput,
+  Payment,
   PaymentListQuery,
+  ReversePaymentInput,
 } from "@/types/payments/payment";
 
 export function usePayments(rawParams: PaymentListQuery = {}) {
@@ -51,20 +57,35 @@ export function useReceivables(enabled = true, branchId?: string) {
   });
 }
 
-export function useCreatePayment() {
+/** Everything that shows what an invoice has been paid. */
+function useRefreshPaymentViews() {
   const queryClient = useQueryClient();
+  return (result: Payment) => {
+    queryClient.invalidateQueries({ queryKey: ["payments"] });
+    queryClient.invalidateQueries({ queryKey: ["invoices"] });
+    queryClient.invalidateQueries({ queryKey: ["receivables"] });
+    queryClient.invalidateQueries({
+      queryKey: ["customer-balance", result.customerId],
+    });
+    queryClient.invalidateQueries({
+      queryKey: ["customer-statement", result.customerId],
+    });
+  };
+}
+
+export function useCreatePayment() {
+  const onSuccess = useRefreshPaymentViews();
   return useMutation({
     mutationFn: (input: CreatePaymentInput) => createPayment(input),
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["payments"] });
-      queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      queryClient.invalidateQueries({ queryKey: ["receivables"] });
-      queryClient.invalidateQueries({
-        queryKey: ["customer-balance", result.customerId],
-      });
-      queryClient.invalidateQueries({
-        queryKey: ["customer-statement", result.customerId],
-      });
-    },
+    onSuccess,
+  });
+}
+
+export function useReversePayment() {
+  const onSuccess = useRefreshPaymentViews();
+  return useMutation({
+    mutationFn: ({ id, ...input }: ReversePaymentInput & { id: string }) =>
+      reversePayment(id, input),
+    onSuccess,
   });
 }
