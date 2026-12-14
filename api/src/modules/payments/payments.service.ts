@@ -1,10 +1,17 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { AuditAction, InvoiceStatus, Prisma, UserRole } from "@prisma/client";
+import {
+  AuditAction,
+  InvoiceStatus,
+  Prisma,
+  StoreType,
+  UserRole,
+} from "@prisma/client";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
 import { MUTATION_TRANSACTION_OPTIONS } from "../../common/constants/prisma-transaction.constants";
 import { assertBillingEnabled } from "../../common/utils/require-billing-enabled.util";
@@ -20,6 +27,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { PaginatedResult } from "../stores/stores.service";
 import { CreatePaymentDto } from "./dto/create-payment.dto";
 import { PaymentQueryDto } from "./dto/payment-query.dto";
+import { ReversePaymentDto } from "./dto/reverse-payment.dto";
 
 // The branch a payment belongs to (a credit branch's customer), for the Branch column.
 const invoiceBranch = {
@@ -28,15 +36,52 @@ const invoiceBranch = {
 
 const paymentInclude = {
   invoice: {
-    select: { id: true, numberLabel: true, total: true, ...invoiceBranch },
+    select: {
+      id: true,
+      numberLabel: true,
+      total: true,
+      paidAmount: true,
+      ...invoiceBranch,
+    },
   },
   customer: { select: { id: true, name: true } },
   recordedBy: { select: { id: true, name: true, email: true } },
+  reversedBy: { select: { id: true, name: true } },
 } satisfies Prisma.PaymentInclude;
 
 export type PaymentWithDetails = Prisma.PaymentGetPayload<{
   include: typeof paymentInclude;
 }>;
+
+/** The list's id for money taken at the sale, which has no payment row. */
+const SALE_ENTRY_PREFIX = "sale_";
+
+const PAYMENT_CHANGED = "This payment has just changed. Reload and try again";
+
+interface ReversalMark {
+  reversedAt: Date;
+  reversedById: string;
+  reversalReason: string;
+  organizationId: string;
+}
+
+function amountToReverse(
+  requested: number | undefined,
+  paid: Prisma.Decimal,
+): Prisma.Decimal {
+  const amount = requested === undefined ? paid : new Prisma.Decimal(requested);
+  if (amount.greaterThan(paid)) {
+    throw new BadRequestException(
+      `Only ${paid.toFixed(2)} of this payment can be reversed`,
+    );
+  }
+  return amount;
+}
+
+function invoiceStatusFor(paid: number, total: number): InvoiceStatus {
+  if (paid >= total) return InvoiceStatus.paid;
+  return paid > 0 ? InvoiceStatus.partial : InvoiceStatus.unpaid;
+}
 
 /** A real standalone payment row. */
 export type StandalonePaymentEntry = PaymentWithDetails & {
@@ -59,13 +104,46 @@ export interface SaleCollectionEntry {
     id: string;
     numberLabel: string;
     total: Prisma.Decimal;
+    paidAmount: Prisma.Decimal;
     sale: { store: { id: string; name: string } };
   };
   customer: { id: string; name: string } | null;
   recordedBy: null;
+  reversedAt: null;
+  reversedBy: null;
+  reversalReason: null;
 }
 
 export type CollectionEntry = StandalonePaymentEntry | SaleCollectionEntry;
+
+/** A row in the list; `reversedPart` is what has been taken back from it. */
+export type ListedCollectionEntry = CollectionEntry & { reversedPart: number };
+
+/**
+ * The same for every part of one payment: a part reversal copies the original's
+ * invoice and creation time, and money taken at the sale uses the invoice's.
+ */
+const originalOf = (entry: CollectionEntry) =>
+  `${entry.invoiceId}:${entry.createdAt.getTime()}`;
+
+/** Lets what is left of a part-reversed payment say what it was. */
+function withReversedParts(
+  entries: CollectionEntry[],
+): ListedCollectionEntry[] {
+  const reversed = new Map<string, number>();
+  for (const entry of entries) {
+    if (!entry.reversedAt) continue;
+    const key = originalOf(entry);
+    reversed.set(
+      key,
+      toMoneyNumber((reversed.get(key) ?? 0) + Number(entry.amount)),
+    );
+  }
+  return entries.map((entry) => ({
+    ...entry,
+    reversedPart: entry.reversedAt ? 0 : (reversed.get(originalOf(entry)) ?? 0),
+  }));
+}
 
 @Injectable()
 export class PaymentsService {
@@ -74,7 +152,7 @@ export class PaymentsService {
   async findAll(
     query: PaymentQueryDto,
     user: CurrentUserPayload,
-  ): Promise<PaginatedResult<CollectionEntry>> {
+  ): Promise<PaginatedResult<ListedCollectionEntry>> {
     const organizationId = requireOrganizationId(user);
     await assertBillingEnabled(this.prisma, organizationId);
     await assertBillingAllowedForBranch(this.prisma, user);
@@ -116,6 +194,7 @@ export class PaymentsService {
           id: true,
           numberLabel: true,
           total: true,
+          paidAmount: true,
           paidAtSale: true,
           issuedAt: true,
           customerId: true,
@@ -147,10 +226,14 @@ export class PaymentsService {
           id: inv.id,
           numberLabel: inv.numberLabel,
           total: inv.total,
+          paidAmount: inv.paidAmount,
           sale: inv.sale,
         },
         customer: inv.customer,
         recordedBy: null,
+        reversedAt: null,
+        reversedBy: null,
+        reversalReason: null,
       }),
     );
 
@@ -165,7 +248,7 @@ export class PaymentsService {
     );
 
     const total = all.length;
-    const data = all.slice(skip, skip + limit);
+    const data = withReversedParts(all).slice(skip, skip + limit);
 
     return {
       data,
@@ -240,6 +323,194 @@ export class PaymentsService {
       where: { id: paymentId },
       include: paymentInclude,
     });
+  }
+
+  /**
+   * Undo all or part of a payment entered by mistake, so the invoice owes it
+   * again. Nothing is deleted: the reversed amount is kept as a marked row, and
+   * a part reversal leaves the rest on the original. Money taken at the sale has
+   * no row of its own, so its reversed row is created here.
+   */
+  async reverse(
+    id: string,
+    dto: ReversePaymentDto,
+    user: CurrentUserPayload,
+  ): Promise<PaymentWithDetails> {
+    const organizationId = requireOrganizationId(user);
+    await assertBillingEnabled(this.prisma, organizationId);
+    await assertBillingAllowedForBranch(this.prisma, user);
+    const branchStoreId = await creditBranchStoreIdOf(this.prisma, user);
+    if (user.role === UserRole.branch_manager && !branchStoreId) {
+      throw new ForbiddenException("Only an admin can reverse this payment");
+    }
+    // Same rule as recording: each side handles only its own money.
+    const ownSales: Prisma.SaleWhereInput = branchStoreId
+      ? { storeId: branchStoreId }
+      : { store: { type: { not: StoreType.credit } } };
+    const reversal = {
+      reversedAt: new Date(),
+      reversedById: user.id,
+      reversalReason: dto.reason,
+    };
+
+    const paymentId = await this.prisma.$transaction(async (tx) => {
+      const reversed = id.startsWith(SALE_ENTRY_PREFIX)
+        ? await this.reverseSaleCollection(
+            tx,
+            id.slice(SALE_ENTRY_PREFIX.length),
+            ownSales,
+            dto.amount,
+            { ...reversal, organizationId },
+          )
+        : await this.reverseRecordedPayment(tx, id, ownSales, dto.amount, {
+            ...reversal,
+            organizationId,
+          });
+
+      // The decrement locks the invoice row until the status is written.
+      const invoice = await tx.invoice.update({
+        where: { id: reversed.invoiceId },
+        data: { paidAmount: { decrement: reversed.amount } },
+        select: { numberLabel: true, total: true, paidAmount: true },
+      });
+      const paidAmount = Number(invoice.paidAmount);
+      const status = invoiceStatusFor(paidAmount, Number(invoice.total));
+      await tx.invoice.update({
+        where: { id: reversed.invoiceId },
+        data: { status },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          userId: user.id,
+          organizationId,
+          action: AuditAction.PAYMENT_REVERSED,
+          entityType: "payment",
+          entityId: reversed.id,
+          oldValue: { amount: Number(reversed.amountBefore) },
+          newValue: {
+            id: reversed.id,
+            invoiceId: reversed.invoiceId,
+            invoiceNumberLabel: invoice.numberLabel,
+            reason: dto.reason,
+            reversedAmount: Number(reversed.amount),
+            invoicePaidAmount: paidAmount,
+            invoiceStatus: status,
+          },
+        },
+      });
+
+      return reversed.id;
+    }, MUTATION_TRANSACTION_OPTIONS);
+
+    return this.prisma.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      include: paymentInclude,
+    });
+  }
+
+  private async reverseRecordedPayment(
+    tx: Prisma.TransactionClient,
+    paymentId: string,
+    ownSales: Prisma.SaleWhereInput,
+    requested: number | undefined,
+    reversal: ReversalMark,
+  ) {
+    const payment = await tx.payment.findFirst({
+      where: { id: paymentId, invoice: { sale: ownSales } },
+    });
+    if (!payment) {
+      throw new NotFoundException(`Payment with id "${paymentId}" not found`);
+    }
+    if (payment.reversedAt) {
+      throw new ConflictException("This payment has already been reversed");
+    }
+    const amount = amountToReverse(requested, payment.amount);
+    const isWhole = amount.equals(payment.amount);
+    const { organizationId, ...mark } = reversal;
+
+    // Claim what was read, so two requests can't take the same money off twice.
+    const { count } = await tx.payment.updateMany({
+      where: { id: payment.id, reversedAt: null, amount: payment.amount },
+      data: isWhole ? mark : { amount: { decrement: amount } },
+    });
+    if (count === 0) {
+      throw new ConflictException(PAYMENT_CHANGED);
+    }
+
+    const reversedRow = isWhole
+      ? payment
+      : await tx.payment.create({
+          data: withOrganizationId(
+            {
+              invoiceId: payment.invoiceId,
+              customerId: payment.customerId,
+              amount,
+              paidAt: payment.paidAt,
+              createdAt: payment.createdAt,
+              note: payment.note,
+              recordedById: payment.recordedById,
+              ...mark,
+            },
+            organizationId,
+          ),
+        });
+    return {
+      id: reversedRow.id,
+      invoiceId: payment.invoiceId,
+      amount,
+      amountBefore: payment.amount,
+    };
+  }
+
+  private async reverseSaleCollection(
+    tx: Prisma.TransactionClient,
+    invoiceId: string,
+    ownSales: Prisma.SaleWhereInput,
+    requested: number | undefined,
+    reversal: ReversalMark,
+  ) {
+    const invoice = await tx.invoice.findFirst({
+      where: { id: invoiceId, sale: ownSales },
+      select: {
+        customerId: true,
+        paidAtSale: true,
+        issuedAt: true,
+        sale: { select: { soldById: true } },
+      },
+    });
+    if (!invoice) {
+      throw new NotFoundException("Payment not found");
+    }
+    if (invoice.paidAtSale.isZero()) {
+      throw new ConflictException("This payment has already been reversed");
+    }
+    const amount = amountToReverse(requested, invoice.paidAtSale);
+    const { count } = await tx.invoice.updateMany({
+      where: { id: invoiceId, paidAtSale: invoice.paidAtSale },
+      data: { paidAtSale: { decrement: amount } },
+    });
+    if (count === 0) {
+      throw new ConflictException(PAYMENT_CHANGED);
+    }
+    const { organizationId, ...mark } = reversal;
+    const { id } = await tx.payment.create({
+      data: withOrganizationId(
+        {
+          invoiceId,
+          customerId: invoice.customerId,
+          amount,
+          paidAt: invoice.issuedAt,
+          createdAt: invoice.issuedAt,
+          note: "Collected at sale",
+          recordedById: invoice.sale.soldById,
+          ...mark,
+        },
+        organizationId,
+      ),
+      select: { id: true },
+    });
+    return { id, invoiceId, amount, amountBefore: invoice.paidAtSale };
   }
 
   /** Sum of (total - paidAmount) across a customer's invoices. Floors at 0. */
@@ -319,12 +590,7 @@ export class PaymentsService {
       Number(invoiceAfter.paidAmount) + params.amount,
     );
     const total = Number(invoiceAfter.total);
-    const status: InvoiceStatus =
-      newPaid >= total
-        ? InvoiceStatus.paid
-        : newPaid > 0
-          ? InvoiceStatus.partial
-          : InvoiceStatus.unpaid;
+    const status = invoiceStatusFor(newPaid, total);
 
     await tx.invoice.update({
       where: { id: params.invoiceId },
