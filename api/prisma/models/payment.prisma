@@ -12,6 +12,12 @@ model Payment {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
   createdAt      DateTime     @default(now())
+  // A payment entered by mistake is never deleted, only marked: a reversed row
+  // stays in the history and counts toward nothing.
+  reversedAt     DateTime?
+  reversedById   String?
+  reversedBy     User?        @relation("PaymentsReversedBy", fields: [reversedById], references: [id])
+  reversalReason String?
 
   @@index([invoiceId])
   @@index([customerId])
