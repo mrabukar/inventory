@@ -321,7 +321,7 @@ export class CustomersService {
         orderBy: [{ number: "asc" }],
       }),
       this.prisma.payment.findMany({
-        where: { customerId: id },
+        where: { customerId: id, reversedAt: null },
         select: {
           id: true,
           amount: true,
