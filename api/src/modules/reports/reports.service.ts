@@ -790,6 +790,7 @@ export class ReportsService {
         where: {
           paidAt: { gte: range.fromDate, lte: range.toDate },
           invoice: { sale: saleScope },
+          reversedAt: null,
         },
         _sum: { amount: true },
       }),
