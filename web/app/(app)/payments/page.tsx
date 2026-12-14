@@ -1,6 +1,9 @@
 "use client";
 
-import { useReadOnlyView } from "@/hooks/branch-view/use-branch-view";
+import {
+  useReadOnlyView,
+  useViewBranchId,
+} from "@/hooks/branch-view/use-branch-view";
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import Link from "next/link";
@@ -16,14 +19,21 @@ import {
   useCreatePayment,
   usePayments,
   useReceivables,
+  useReversePayment,
 } from "@/hooks/payments/use-payments";
 import { formatDisplayDate } from "@/lib/filters/dates";
 import { toNumber } from "@/lib/reports/format";
 import { fmt } from "@/lib/utils";
 import { useAppStore } from "@/store/app";
-import type { CreatePaymentInput, Payment } from "@/types/payments/payment";
+import type {
+  CreatePaymentInput,
+  Payment,
+  ReversePaymentInput,
+} from "@/types/payments/payment";
 
+import { PaymentNote, reversalSummary } from "./components/payment-note";
 import { RecordPaymentModal } from "./components/record-payment-modal";
+import { ReversePaymentDialog } from "./components/reverse-payment-dialog";
 
 export default function PaymentsPage() {
   // Looking at a credit branch is read-only.
@@ -43,6 +53,15 @@ export default function PaymentsPage() {
     usePayments(listQuery);
   const { data: receivables = [] } = useReceivables();
   const createPayment = useCreatePayment();
+
+  // An admin reverses the organization's own payments, a credit branch manager
+  // their branch's: the same split as recording them.
+  const user = useAppStore((s) => s.user);
+  const viewBranchId = useViewBranchId();
+  const canReverse =
+    (user?.role === "admin" && !viewBranchId) || user?.isCreditBranch === true;
+  const [reverseTarget, setReverseTarget] = useState<Payment | null>(null);
+  const reversePayment = useReversePayment();
 
   const rows = data?.data ?? [];
   const rowCount = data?.meta.total ?? 0;
@@ -126,7 +145,13 @@ export default function PaymentsPage() {
           <DataTableColumnHeader column={column} title="Amount" />
         ),
         cell: ({ row }) => (
-          <span className="num strong">
+          <span
+            className={
+              row.original.reversedAt
+                ? "num muted line-through"
+                : "num strong"
+            }
+          >
             {fmt(toNumber(row.original.amount))}
           </span>
         ),
@@ -136,24 +161,39 @@ export default function PaymentsPage() {
         accessorFn: (row) => row.note ?? "",
         meta: {
           label: "Note",
-          exportValue: (row: Payment) =>
-            row.source === "sale" ? "Collected at sale" : (row.note ?? ""),
+          exportValue: (row: Payment) => {
+            if (row.reversedAt) return `Reversed: ${row.reversalReason ?? ""}`;
+            const original =
+              row.source === "sale" ? "Collected at sale" : row.note;
+            return [reversalSummary(row), original].filter(Boolean).join(". ");
+          },
         },
         header: "Note",
-        cell: ({ row }) => {
-          if (row.original.source === "sale") {
-            return (
-              <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                Collected at sale
-              </span>
-            );
-          }
-          return <span className="muted">{row.original.note ?? "—"}</span>;
-        },
+        cell: ({ row }) => <PaymentNote payment={row.original} />,
         enableSorting: false,
       },
+      ...(canReverse
+        ? [
+            {
+              id: "actions",
+              meta: { export: false, align: "center" as const },
+              header: "Actions",
+              enableSorting: false,
+              cell: ({ row }) =>
+                row.original.reversedAt ? null : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setReverseTarget(row.original)}
+                  >
+                    Reverse
+                  </Button>
+                ),
+            } satisfies ColumnDef<Payment>,
+          ]
+        : []),
     ],
-    [showBranch],
+    [showBranch, canReverse],
   );
 
   const handleCreate = async (input: CreatePaymentInput) => {
@@ -164,6 +204,20 @@ export default function PaymentsPage() {
     } catch (e) {
       addErrorToast({
         title: "Failed to record payment",
+        sub: e instanceof Error ? e.message : "Something went wrong",
+      });
+    }
+  };
+
+  const handleReverse = async (input: ReversePaymentInput) => {
+    if (!reverseTarget) return;
+    try {
+      await reversePayment.mutateAsync({ id: reverseTarget.id, ...input });
+      addToast({ title: "Payment reversed" });
+      setReverseTarget(null);
+    } catch (e) {
+      addErrorToast({
+        title: "Failed to reverse payment",
         sub: e instanceof Error ? e.message : "Something went wrong",
       });
     }
@@ -234,6 +288,15 @@ export default function PaymentsPage() {
         onSave={(form) => void handleCreate(form)}
         isSaving={createPayment.isPending}
       />
+
+      {reverseTarget ? (
+        <ReversePaymentDialog
+          payment={reverseTarget}
+          isSaving={reversePayment.isPending}
+          onReverse={(input) => void handleReverse(input)}
+          onClose={() => setReverseTarget(null)}
+        />
+      ) : null}
     </>
   );
 }
