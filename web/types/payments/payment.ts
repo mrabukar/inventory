@@ -2,6 +2,7 @@ export interface PaymentInvoiceSummary {
   id: string;
   numberLabel: string;
   total: number | string;
+  paidAmount: number | string;
   /** The branch the sale belongs to. */
   sale?: { store: { id: string; name: string } };
 }
@@ -31,6 +32,12 @@ export interface Payment {
   invoice: PaymentInvoiceSummary;
   customer: PaymentCustomerSummary | null;
   recordedBy: PaymentRecordedBy | null;
+  /** Set when the payment was entered by mistake; it then counts toward nothing. */
+  reversedAt?: string | null;
+  reversedBy?: { id: string; name: string } | null;
+  reversalReason?: string | null;
+  /** How much was later reversed out of this payment; 0 when none was. */
+  reversedPart?: number;
 }
 
 export interface PaymentListQuery {
@@ -48,6 +55,12 @@ export interface CreatePaymentInput {
   amount: number;
   paidAt: string;
   note?: string;
+}
+
+export interface ReversePaymentInput {
+  /** How much of the payment to take back. */
+  amount: number;
+  reason: string;
 }
 
 export interface CustomerBalance {
