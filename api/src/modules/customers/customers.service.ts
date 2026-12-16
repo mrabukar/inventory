@@ -317,6 +317,10 @@ export class CustomersService {
           paidAtSale: true,
           issuedAt: true,
           sale: { select: { saleDate: true } },
+          discounts: {
+            where: { status: "applied" },
+            select: { amount: true, createdAt: true, reviewedAt: true },
+          },
         },
         orderBy: [{ number: "asc" }],
       }),
@@ -336,7 +340,7 @@ export class CustomersService {
 
     type LedgerEvent =
       | {
-          kind: "invoice";
+          kind: "invoice" | "discount";
           date: string;
           sort: number;
           reference: string;
@@ -367,7 +371,14 @@ export class CustomersService {
             sort: ts,
             reference: inv.numberLabel,
             description: `Invoice ${inv.numberLabel}`,
-            charge: toMoneyNumber(inv.total),
+            // What was charged at the time; later discounts show on
+            // their own lines, on the day they were given.
+            charge: toMoneyNumber(
+              inv.discounts.reduce(
+                (sum, d) => sum + Number(d.amount),
+                Number(inv.total),
+              ),
+            ),
             payment: null,
           },
         ];
@@ -383,6 +394,20 @@ export class CustomersService {
             description: `Paid at sale — ${inv.numberLabel}`,
             charge: null,
             payment: paidAtSale,
+          });
+        }
+        for (const discount of inv.discounts) {
+          const given = (discount.reviewedAt ?? discount.createdAt)
+            .toISOString()
+            .slice(0, 10);
+          rows.push({
+            kind: "discount",
+            date: given,
+            sort: new Date(given).getTime() + 3,
+            reference: inv.numberLabel,
+            description: `Discount on ${inv.numberLabel}`,
+            charge: -toMoneyNumber(discount.amount),
+            payment: null,
           });
         }
         return rows;
