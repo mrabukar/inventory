@@ -55,6 +55,12 @@ export interface SaleItem {
   /** Cost is stripped from branch-manager responses. */
   unitPurchasePrice?: number | string;
   lineTotal: number | string;
+  /** Money off this line from its own discount. */
+  itemDiscount?: number | string;
+  /** This line's part of a discount on the whole sale. */
+  saleDiscountShare?: number | string;
+  /** This line's part of discounts given after the sale. */
+  laterDiscountShare?: number | string;
   product: Product & { category: ProductCategory };
 }
 
@@ -64,6 +70,10 @@ export interface Sale {
   soldById: string;
   customerId: string | null;
   totalAmount: number | string;
+  /** Money taken off the whole sale. */
+  saleDiscount?: number | string;
+  /** Money taken off the invoice after the sale. */
+  laterDiscount?: number | string;
   saleDate: string;
   note: string | null;
   status: SaleStatus;
