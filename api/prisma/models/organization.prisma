@@ -44,6 +44,7 @@ model Organization {
   branchCreditItems BranchCreditItem[]
   branchReturns     BranchReturn[]
   branchPayments    BranchPayment[]
+  invoiceDiscounts  InvoiceDiscount[]
 
   @@index([domain])
   @@map("organization")
