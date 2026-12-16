@@ -7,6 +7,7 @@ import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { formatProductLabel } from "@/lib/products/format";
+import { rescaleLine } from "@/lib/sale-discount";
 import { formatSaleDate, toNumber } from "@/lib/reports/format";
 import { fmt } from "@/lib/utils";
 import type { CorrectSaleItemInput } from "@/types/sales/create-sale";
@@ -134,7 +135,19 @@ export function CorrectionSheet({
       const parsed = raw == null || raw === "" ? NaN : parseInt(raw, 10);
       const qty =
         Number.isNaN(parsed) || parsed < 1 ? item.quantitySold : parsed;
-      return sum + toNumber(item.unitPrice) * qty;
+      // Discounts follow the quantity, as the API applies them.
+      return (
+        sum +
+        rescaleLine({
+          oldQuantity: item.quantitySold,
+          newQuantity: qty,
+          unitPrice: toNumber(item.unitPrice),
+          unitCost: toNumber(item.unitPurchasePrice ?? 0),
+          laterDiscountShare: toNumber(item.laterDiscountShare ?? 0),
+          itemDiscount: toNumber(item.itemDiscount ?? 0),
+          saleDiscountShare: toNumber(item.saleDiscountShare ?? 0),
+        }).lineTotal
+      );
     }, 0);
     const excess = Math.round((paid - newTotal) * 100) / 100;
     return excess > 0 ? excess : 0;
