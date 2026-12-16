@@ -41,6 +41,12 @@ export class SalesController {
     return this.salesService.countPending(user);
   }
 
+  @Get("price-floors")
+  @Roles(UserRole.branch_manager, UserRole.admin)
+  priceFloors(@CurrentUser() user: CurrentUserPayload) {
+    return this.salesService.priceFloors(user);
+  }
+
   @Get(":id")
   @PageRead(["sales", "sale-approvals", "invoices"], UserRole.branch_manager)
   findOne(@Param("id") id: string, @CurrentUser() user: CurrentUserPayload) {
