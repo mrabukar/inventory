@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { rescaleInvoiceDiscounts } from "../invoices/rescale-invoice-discounts";
 import { readsLikeAdmin } from "../../common/utils/admin-like.util";
 import { Prisma, StoreType, UserRole } from "@prisma/client";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
@@ -26,6 +27,7 @@ import { CreateSaleDto } from "./dto/create-sale.dto";
 import { RejectSaleDto } from "./dto/reject-sale.dto";
 import { SaleQueryDto } from "./dto/sale-query.dto";
 import { parseAndValidateSaleDate } from "./sale-date.util";
+import { DiscountError, priceSale, rescaleLine } from "./sale-discount.util";
 import { toMoneyNumber } from "../../common/utils/money.util";
 import { CREDIT_BRANCH_BILLING } from "../../common/constants/credit-branch.constants";
 import {
@@ -187,6 +189,52 @@ export class SalesService {
     return this.sanitizeSaleForUser(sale, user);
   }
 
+  /**
+   * The lowest each product on the seller's shelf may be discounted to, per
+   * unit: the organization's cost for its own direct sales, and what a credit
+   * branch paid for the branch's.
+   */
+  async priceFloors(
+    user: CurrentUserPayload,
+  ): Promise<{ productId: string; unitCost: number }[]> {
+    const storeId = await this.tenantStoreResolver.resolveSaleStoreId(
+      user,
+      (id: string) => this.findManagerStore(id),
+    );
+    const store = await this.prisma.store.findUnique({
+      where: { id: storeId },
+      select: { type: true },
+    });
+    const rows = await this.prisma.inventory.findMany({
+      where: { storeId, quantity: { gt: 0 } },
+      select: { productId: true, product: { select: { averageCost: true } } },
+    });
+    const floors = await Promise.all(
+      rows.map(async ({ productId, product }) => ({
+        productId,
+        unitCost:
+          store?.type === "credit"
+            ? await branchUnitCost(this.prisma, storeId, productId)
+            : toMoneyNumber(product.averageCost),
+      })),
+    );
+    return floors.filter(
+      (floor): floor is { productId: string; unitCost: number } =>
+        floor.unitCost !== null,
+    );
+  }
+
+  private price(...args: Parameters<typeof priceSale>) {
+    try {
+      return priceSale(...args);
+    } catch (error) {
+      if (error instanceof DiscountError) {
+        throw new BadRequestException(error.message);
+      }
+      throw error;
+    }
+  }
+
   /** Branch managers must not see cost — strip it from every line item. */
   private sanitizeSaleForUser(
     sale: SaleWithDetails,
@@ -227,7 +275,7 @@ export class SalesService {
     // Billing orgs generate an invoice per sale and require a named customer.
     const org = await this.prisma.organization.findUnique({
       where: { id: organizationId },
-      select: { billingEnabled: true },
+      select: { billingEnabled: true, hasStores: true },
     });
     const store = await this.prisma.store.findUnique({
       where: { id: storeId },
@@ -287,6 +335,14 @@ export class SalesService {
       throw new BadRequestException("paidAmount cannot be negative");
     }
 
+    const hasDiscount =
+      Boolean(dto.saleDiscount) || dto.items.some((item) => item.discount);
+    if (hasDiscount && org?.hasStores !== false) {
+      throw new BadRequestException(
+        "Discounts are only for direct sales and credit branches",
+      );
+    }
+
     // Snapshot price + cost for every line before opening the transaction.
     const lines = await Promise.all(
       dto.items.map(async (item) => {
@@ -315,11 +371,39 @@ export class SalesService {
           quantitySold: item.quantitySold,
           unitPrice,
           unitPurchasePrice,
-          lineTotal: unitPrice * item.quantitySold,
+          discount: item.discount,
+          // A branch is never told the organization's cost: with nothing of
+          // its own to go by, the price itself is the floor.
+          floorCost: isCreditBranch
+            ? (branchCost ?? unitPrice)
+            : unitPurchasePrice,
         };
       }),
     );
-    const totalAmount = lines.reduce((sum, line) => sum + line.lineTotal, 0);
+    const priced = this.price(
+      lines.map((line) => ({
+        name: line.product.name,
+        quantity: line.quantitySold,
+        unitPrice: line.unitPrice,
+        unitCost: line.floorCost,
+        discount: line.discount,
+      })),
+      dto.saleDiscount,
+    );
+    const totalAmount = priced.total;
+    const saleDiscount = priced.saleDiscount > 0 ? dto.saleDiscount : undefined;
+    const discounted = lines.map((line, i) => {
+      const { itemDiscount, saleDiscountShare, lineTotal } = priced.lines[i];
+      const typed = itemDiscount > 0 ? line.discount : undefined;
+      return {
+        ...line,
+        itemDiscountType: typed?.type ?? null,
+        itemDiscountValue: typed?.value ?? null,
+        itemDiscount,
+        saleDiscountShare,
+        lineTotal,
+      };
+    });
 
     if (paidNow > totalAmount + 0.001) {
       throw new BadRequestException(
@@ -350,6 +434,9 @@ export class SalesService {
             customerId: customerId ?? null,
             locationId: locationId ?? null,
             totalAmount,
+            saleDiscountType: saleDiscount?.type ?? null,
+            saleDiscountValue: saleDiscount?.value ?? null,
+            saleDiscount: priced.saleDiscount,
             saleDate,
             note: dto.note,
             status: needsApproval ? "pending" : "active",
@@ -359,7 +446,7 @@ export class SalesService {
         ),
       });
 
-      for (const line of lines) {
+      for (const line of discounted) {
         const inventory = await lockInventoryForMutation(
           tx,
           organizationId,
@@ -389,6 +476,10 @@ export class SalesService {
               quantitySold: line.quantitySold,
               unitPrice: line.unitPrice,
               unitPurchasePrice: line.unitPurchasePrice,
+              itemDiscountType: line.itemDiscountType,
+              itemDiscountValue: line.itemDiscountValue,
+              itemDiscount: line.itemDiscount,
+              saleDiscountShare: line.saleDiscountShare,
               lineTotal: line.lineTotal,
             },
             organizationId,
@@ -452,12 +543,15 @@ export class SalesService {
             totalAmount,
             saleDate,
             status: needsApproval ? "pending" : "active",
-            items: lines.map((line) => ({
+            saleDiscount: priced.saleDiscount,
+            items: discounted.map((line) => ({
               productId: line.product.id,
               productName: line.product.name,
               quantitySold: line.quantitySold,
               unitPrice: line.unitPrice,
               unitPurchasePrice: line.unitPurchasePrice,
+              itemDiscount: line.itemDiscount,
+              saleDiscountShare: line.saleDiscountShare,
               lineTotal: line.lineTotal,
             })),
           },
@@ -542,13 +636,20 @@ export class SalesService {
         );
       }
       const delta = entry.correctedQuantity - line.quantitySold;
-      const unitPrice = Number(line.unitPrice);
-      const newLineTotal = unitPrice * entry.correctedQuantity;
+      const rescaled = rescaleLine({
+        oldQuantity: line.quantitySold,
+        newQuantity: entry.correctedQuantity,
+        unitPrice: Number(line.unitPrice),
+        unitCost: Number(line.unitPurchasePrice),
+        itemDiscount: Number(line.itemDiscount),
+        saleDiscountShare: Number(line.saleDiscountShare),
+        laterDiscountShare: Number(line.laterDiscountShare),
+      });
       return {
         line,
         correctedQuantity: entry.correctedQuantity,
         delta,
-        newLineTotal,
+        rescaled,
       };
     });
 
@@ -556,7 +657,8 @@ export class SalesService {
 
     await this.prisma.$transaction(async (tx) => {
       for (const change of changes) {
-        const { line, correctedQuantity, delta, newLineTotal } = change;
+        const { line, correctedQuantity, delta, rescaled } = change;
+        const newLineTotal = rescaled.lineTotal;
 
         const inventory = await lockInventoryForMutation(
           tx,
@@ -587,7 +689,7 @@ export class SalesService {
 
         await tx.saleItem.update({
           where: { id: line.id },
-          data: { quantitySold: correctedQuantity, lineTotal: newLineTotal },
+          data: { quantitySold: correctedQuantity, ...rescaled },
         });
 
         await tx.saleCorrection.create({
@@ -660,7 +762,11 @@ export class SalesService {
       // Recompute the sale total from the current line totals (fresh read).
       const items = await tx.saleItem.findMany({
         where: { saleId },
-        select: { lineTotal: true },
+        select: {
+          lineTotal: true,
+          saleDiscountShare: true,
+          laterDiscountShare: true,
+        },
       });
       const newTotal = items.reduce(
         (sum, item) => sum + Number(item.lineTotal),
@@ -669,7 +775,16 @@ export class SalesService {
 
       await tx.sale.update({
         where: { id: saleId },
-        data: { totalAmount: newTotal, status: "corrected" },
+        data: {
+          totalAmount: newTotal,
+          saleDiscount: toMoneyNumber(
+            items.reduce((sum, i) => sum + Number(i.saleDiscountShare), 0),
+          ),
+          laterDiscount: toMoneyNumber(
+            items.reduce((sum, i) => sum + Number(i.laterDiscountShare), 0),
+          ),
+          status: "corrected",
+        },
       });
 
       // Keep the invoice in sync with the corrected sale total.
@@ -682,6 +797,8 @@ export class SalesService {
         select: { id: true, paidAtSale: true, paidAmount: true },
       });
       if (invoiceRow) {
+        await rescaleInvoiceDiscounts(tx, invoiceRow.id, changes);
+
         const prevPaidAtSale = toMoneyNumber(invoiceRow.paidAtSale);
         const prevPaidAmount = toMoneyNumber(invoiceRow.paidAmount);
         const standalonePaid = toMoneyNumber(prevPaidAmount - prevPaidAtSale);
@@ -722,10 +839,14 @@ export class SalesService {
 
   async countPending(user: CurrentUserPayload): Promise<{ count: number }> {
     const organizationId = requireOrganizationId(user);
-    const count = await this.prisma.sale.count({
-      where: { organizationId, status: "pending" },
-    });
-    return { count };
+    // Everything on the approvals page: sales and discounts waiting.
+    const [sales, discounts] = await Promise.all([
+      this.prisma.sale.count({ where: { organizationId, status: "pending" } }),
+      this.prisma.invoiceDiscount.count({
+        where: { organizationId, status: "pending" },
+      }),
+    ]);
+    return { count: sales + discounts };
   }
 
   async approve(
