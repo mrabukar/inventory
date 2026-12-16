@@ -16,6 +16,7 @@ import {
 import { MUTATION_TRANSACTION_OPTIONS } from "../../common/constants/prisma-transaction.constants";
 import { CurrentUserPayload } from "../../common/decorators/current-user.decorator";
 import {
+  ALL_BRANCHES,
   assertBillingAllowedForBranch,
   creditBranchStoreIdOf,
 } from "../../common/utils/credit-branch.util";
@@ -223,11 +224,14 @@ export class InvoiceDiscountsService {
   /** Credit branches' discounts waiting for the admin, oldest first. */
   async pending(user: CurrentUserPayload, storeId?: string) {
     requireOrganizationId(user);
+    const branchId = storeId === ALL_BRANCHES ? undefined : storeId;
     return this.prisma.invoiceDiscount.findMany({
       where: {
         status: "pending",
         invoice: {
-          sale: storeId ? { storeId } : { store: { type: StoreType.credit } },
+          sale: branchId
+            ? { storeId: branchId }
+            : { store: { type: StoreType.credit } },
         },
       },
       orderBy: { createdAt: "asc" },
