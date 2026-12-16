@@ -14,6 +14,14 @@ import { InvoiceQueryDto } from "./dto/invoice-query.dto";
 
 const invoiceInclude = {
   customer: true,
+  discounts: {
+    orderBy: { createdAt: "asc" as const },
+    include: {
+      requestedBy: { select: { id: true, name: true } },
+      reviewedBy: { select: { id: true, name: true } },
+      removedBy: { select: { id: true, name: true } },
+    },
+  },
   sale: {
     include: {
       items: {
