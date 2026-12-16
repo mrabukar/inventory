@@ -1,4 +1,5 @@
 import type { PaginatedResponse } from "@/types/common/pagination";
+import type { InvoiceDiscount } from "@/types/invoices/discount";
 import type { Customer } from "@/types/customers/customer";
 import type { SaleItem, SaleSoldBy } from "@/types/sales/sale";
 import type { SaleLocation } from "@/types/sales/sale-location";
@@ -37,6 +38,8 @@ export interface InvoiceSale {
   saleDate: string;
   status: string;
   totalAmount: number | string;
+  saleDiscount?: number | string;
+  laterDiscount?: number | string;
   note: string | null;
   items: SaleItem[];
   soldBy: SaleSoldBy;
@@ -58,6 +61,7 @@ export interface Invoice {
   issuedAt: string;
   customer: Customer | null;
   sale: InvoiceSale;
+  discounts?: InvoiceDiscount[];
   organization: InvoiceOrganization;
 }
 
