@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Printer } from "lucide-react";
 
+import { InvoiceDiscounts } from "@/components/invoices/invoice-discounts";
 import { InvoiceDocument } from "@/components/invoices/invoice-document";
 import { Button } from "@/components/ui/button";
 import { useInvoice } from "@/hooks/invoices/use-invoices";
@@ -155,6 +156,8 @@ export default function InvoiceDetailPage() {
           Print
         </Button>
       </div>
+
+      <InvoiceDiscounts invoice={invoice} />
 
       <InvoiceDocument
         invoice={invoice}
