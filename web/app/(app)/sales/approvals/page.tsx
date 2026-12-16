@@ -3,16 +3,19 @@
 import { useMemo, useState } from "react";
 import { CheckCheck } from "lucide-react";
 
+import { PendingDiscounts } from "./components/pending-discounts";
 import { RejectSaleDialog } from "./components/reject-sale-dialog";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BranchScopeSelect } from "@/components/filters/branch-scope-select";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import { usePendingDiscounts } from "@/hooks/invoices/use-discounts";
 import { useApproveSale, useRejectSale } from "@/hooks/sales/use-review-sale";
 import { useSales } from "@/hooks/sales/use-sales";
 import { formatRelativeTime } from "@/lib/format-relative-time";
 import { formatProductLabel } from "@/lib/products/format";
+import { itemAmount } from "@/lib/sale-discount";
 import { formatSaleDate, toNumber } from "@/lib/reports/format";
 import { fmt } from "@/lib/utils";
 import { useAppStore } from "@/store/app";
@@ -32,6 +35,7 @@ export default function SaleApprovalsPage() {
     status: "pending",
     limit: QUEUE_LIMIT,
   });
+  const { data: discounts = [] } = usePendingDiscounts();
   const approve = useApproveSale();
   const reject = useRejectSale();
 
@@ -101,6 +105,8 @@ export default function SaleApprovalsPage() {
         </div>
       )}
 
+      <PendingDiscounts discounts={discounts} readOnly={readOnly} />
+
       {isPending ? (
         <div className="grid gap-3">
           {[0, 1, 2].map((i) => (
@@ -108,11 +114,13 @@ export default function SaleApprovalsPage() {
           ))}
         </div>
       ) : queue.length === 0 && !isError ? (
+        discounts.length > 0 ? null : (
         <EmptyState
           icon={CheckCheck}
           title="Nothing to review"
           sub="New sales from branch managers will appear here."
         />
+        )
       ) : (
         <ol className="grid gap-3" aria-label="Sales awaiting approval">
           {queue.map((sale) => {
@@ -154,10 +162,23 @@ export default function SaleApprovalsPage() {
                         )}
                       </span>
                       <span className="num shrink-0">
-                        {fmt(toNumber(item.lineTotal))}
+                        {toNumber(item.itemDiscount ?? 0) > 0 ? (
+                          <span className="mr-2 text-xs text-muted-foreground">
+                            {fmt(toNumber(item.itemDiscount ?? 0))} off
+                          </span>
+                        ) : null}
+                        {fmt(itemAmount(item))}
                       </span>
                     </li>
                   ))}
+                  {toNumber(sale.saleDiscount ?? 0) > 0 ? (
+                    <li className="flex justify-between gap-4 text-sm">
+                      <span className="font-medium">Discount on the sale</span>
+                      <span className="num shrink-0 font-medium">
+                        -{fmt(toNumber(sale.saleDiscount ?? 0))}
+                      </span>
+                    </li>
+                  ) : null}
                 </ul>
 
                 {sale.customer || sale.note || (billingEnabled && collected > 0) ? (
