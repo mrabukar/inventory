@@ -2,6 +2,7 @@ import { Type } from "class-transformer";
 import {
   ArrayMinSize,
   IsArray,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -13,6 +14,26 @@ import {
   ValidateNested,
 } from "class-validator";
 
+export class ItemDiscountDto {
+  @IsIn(["amount", "each", "percent"])
+  type!: "amount" | "each" | "percent";
+
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  value!: number;
+}
+
+export class SaleDiscountDto {
+  @IsIn(["amount", "percent"])
+  type!: "amount" | "percent";
+
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  value!: number;
+}
+
 export class SaleItemInputDto {
   @IsString()
   @IsNotEmpty()
@@ -22,6 +43,12 @@ export class SaleItemInputDto {
   @IsInt()
   @IsPositive()
   quantitySold!: number;
+
+  /** Direct sales and credit branches only. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ItemDiscountDto)
+  discount?: ItemDiscountDto;
 }
 
 export class CreateSaleDto {
@@ -30,6 +57,12 @@ export class CreateSaleDto {
   @ValidateNested({ each: true })
   @Type(() => SaleItemInputDto)
   items!: SaleItemInputDto[];
+
+  /** A discount on the whole sale, after any on its items. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SaleDiscountDto)
+  saleDiscount?: SaleDiscountDto;
 
   @IsString()
   @IsNotEmpty()
