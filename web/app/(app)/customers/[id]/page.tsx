@@ -57,7 +57,11 @@ const statementColumns: ColumnDef<CustomerStatementRow>[] = [
     header: ({ column }) => <DataTableColumnHeader column={column} title="Charge" />,
     cell: ({ row }) =>
       row.original.charge != null ? (
-        <span className="num">{fmt(row.original.charge)}</span>
+        // A discount given later is a negative charge.
+        <span className="num">
+          {row.original.charge < 0 ? "−" : ""}
+          {fmt(Math.abs(row.original.charge))}
+        </span>
       ) : (
         <span className="muted">—</span>
       ),
