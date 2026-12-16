@@ -401,6 +401,11 @@ describeDb("Sale discounts (PostgreSQL)", () => {
     expect(await s.inOrg(() => sales.countPending(s.admin))).toEqual({
       count: 1,
     });
+    // The branch selector sends "all", not nothing, for every branch.
+    for (const storeId of [undefined, "all", s.storeId]) {
+      const waiting = await s.inOrg(() => discounts.pending(s.admin, storeId));
+      expect(waiting.map((d) => d.id)).toEqual([discount.id]);
+    }
 
     await s.inOrg(() => discounts.approve(discount.id, s.admin));
 
