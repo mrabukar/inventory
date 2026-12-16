@@ -38,10 +38,51 @@ model Invoice {
   organizationId String
   organization   Organization  @relation(fields: [organizationId], references: [id])
 
-  payments Payment[]
+  payments  Payment[]
+  discounts InvoiceDiscount[]
 
   @@unique([organizationId, series, number])
   @@index([customerId])
   @@index([status])
   @@map("invoice")
+}
+
+enum InvoiceDiscountStatus {
+  /// A credit branch's discount waiting for the admin.
+  pending
+  applied
+  rejected
+  /// Taken back after being applied, or withdrawn while waiting.
+  removed
+}
+
+/// A discount given on an invoice after the sale. Never deleted, only marked.
+model InvoiceDiscount {
+  id              String                @id @default(cuid())
+  invoiceId       String
+  invoice         Invoice               @relation(fields: [invoiceId], references: [id])
+  organizationId  String
+  organization    Organization          @relation(fields: [organizationId], references: [id])
+  status          InvoiceDiscountStatus
+  type            DiscountType
+  value           Decimal               @db.Decimal(10, 2)
+  amount          Decimal               @db.Decimal(10, 2)
+  /// What each sale item gave up, by sale item id, so it can be handed back.
+  shares          Json?
+  reason          String
+  requestedById   String
+  requestedBy     User                  @relation("DiscountsRequestedBy", fields: [requestedById], references: [id])
+  createdAt       DateTime              @default(now())
+  reviewedById    String?
+  reviewedBy      User?                 @relation("DiscountsReviewedBy", fields: [reviewedById], references: [id])
+  reviewedAt      DateTime?
+  rejectionReason String?
+  removedById     String?
+  removedBy       User?                 @relation("DiscountsRemovedBy", fields: [removedById], references: [id])
+  removedAt       DateTime?
+  removalReason   String?
+
+  @@index([invoiceId])
+  @@index([organizationId, status])
+  @@map("invoice_discount")
 }
