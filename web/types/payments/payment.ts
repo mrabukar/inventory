@@ -71,7 +71,7 @@ export interface CustomerBalance {
 }
 
 export interface CustomerStatementRow {
-  kind: "invoice" | "payment";
+  kind: "invoice" | "payment" | "discount";
   date: string;
   reference: string;
   description: string;
