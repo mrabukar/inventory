@@ -19,6 +19,7 @@ const TENANT_MODELS = new Set([
   "SaleLocation",
   "Invoice",
   "Payment",
+  "InvoiceDiscount",
   "BranchCredit",
   "BranchCreditItem",
   "BranchReturn",
