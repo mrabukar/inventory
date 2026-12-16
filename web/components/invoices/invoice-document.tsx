@@ -2,6 +2,7 @@ import { FileText, User } from "lucide-react";
 
 import { formatDisplayDate } from "@/lib/filters/dates";
 import { formatProductLabel } from "@/lib/products/format";
+import { itemAmount, saleBreakdown } from "@/lib/sale-discount";
 import { toNumber } from "@/lib/reports/format";
 import { fmt, initials } from "@/lib/utils";
 import type { Invoice } from "@/types/invoices/invoice";
@@ -25,6 +26,9 @@ export function InvoiceDocument({
   const org = invoice.organization;
   const customer = invoice.customer;
   const sale = invoice.sale;
+  const breakdown = saleBreakdown(sale);
+  const hasItemDiscount = breakdown.itemDiscounts > 0;
+  const discounted = breakdown.saleDiscount > 0 || breakdown.laterDiscount > 0;
 
   // A credit branch is its own business: its invoice shows its own name,
   // contact and payment numbers, and none of the organization's branding.
@@ -125,6 +129,11 @@ export function InvoiceDocument({
               <th className="px-3 py-2.5 text-right font-semibold print:py-1.5">
                 Unit price
               </th>
+              {hasItemDiscount ? (
+                <th className="px-3 py-2.5 text-right font-semibold print:py-1.5">
+                  Discount
+                </th>
+              ) : null}
               <th className="px-4 py-2.5 text-right font-semibold print:py-1.5">
                 Amount
               </th>
@@ -145,8 +154,15 @@ export function InvoiceDocument({
                 <td className="px-3 py-3 text-right print:py-1.5">
                   {fmt(toNumber(item.unitPrice))}
                 </td>
+                {hasItemDiscount ? (
+                  <td className="px-3 py-3 text-right print:py-1.5">
+                    {toNumber(item.itemDiscount ?? 0) > 0
+                      ? `-${fmt(toNumber(item.itemDiscount ?? 0))}`
+                      : ""}
+                  </td>
+                ) : null}
                 <td className="px-4 py-3 text-right font-bold print:py-1.5">
-                  {fmt(toNumber(item.lineTotal))}
+                  {fmt(itemAmount(item))}
                 </td>
               </tr>
             ))}
@@ -177,8 +193,34 @@ export function InvoiceDocument({
         <div className="w-full max-w-50 shrink-0 space-y-1.5">
           <div className="flex justify-between">
             <span className="text-neutral-500">Subtotal</span>
-            <span className="font-bold">{fmt(total)}</span>
+            <span className="font-bold">
+              {fmt(discounted ? breakdown.subtotal : total)}
+            </span>
           </div>
+          {discounted ? (
+            <>
+              {breakdown.saleDiscount > 0 ? (
+                <div className="flex justify-between">
+                  <span className="text-neutral-500">Discount</span>
+                  <span className="font-bold">
+                    -{fmt(breakdown.saleDiscount)}
+                  </span>
+                </div>
+              ) : null}
+              {breakdown.laterDiscount > 0 ? (
+                <div className="flex justify-between gap-2">
+                  <span className="text-neutral-500">Later discount</span>
+                  <span className="font-bold">
+                    -{fmt(breakdown.laterDiscount)}
+                  </span>
+                </div>
+              ) : null}
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Total</span>
+                <span className="font-bold">{fmt(total)}</span>
+              </div>
+            </>
+          ) : null}
           <div className="flex justify-between">
             <span className="text-neutral-500">Paid</span>
             <span className="font-bold">{fmt(paid)}</span>
