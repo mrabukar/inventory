@@ -43,6 +43,9 @@ model User {
   createdCustomers Customer[]      @relation("CustomersCreatedBy")
   recordedPayments Payment[]       @relation("PaymentsRecordedBy")
   reversedPayments Payment[]       @relation("PaymentsReversedBy")
+  discountsRequested InvoiceDiscount[] @relation("DiscountsRequestedBy")
+  discountsReviewed  InvoiceDiscount[] @relation("DiscountsReviewedBy")
+  discountsRemoved   InvoiceDiscount[] @relation("DiscountsRemovedBy")
   auditLogs       AuditLog[]
 
   @@unique([email])
