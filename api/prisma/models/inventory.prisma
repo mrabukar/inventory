@@ -26,30 +26,44 @@ enum SaleStatus {
   rejected
 }
 
+// How a discount was typed: money off, money off each unit, or a percentage.
+enum DiscountType {
+  amount
+  each
+  percent
+}
+
 model Sale {
-  id             String       @id @default(cuid())
-  storeId        String
-  store          Store        @relation(fields: [storeId], references: [id])
-  organizationId String
-  organization   Organization @relation(fields: [organizationId], references: [id])
-  customerId     String?
-  customer       Customer?     @relation(fields: [customerId], references: [id])
-  locationId     String?
-  location       SaleLocation? @relation(fields: [locationId], references: [id])
-  soldById       String
-  soldBy         User          @relation("SalesSoldBy", fields: [soldById], references: [id])
-  totalAmount    Decimal       @db.Decimal(10, 2)
-  saleDate       DateTime      @db.Date
-  note           String?
-  status         SaleStatus    @default(active)
+  id                String        @id @default(cuid())
+  storeId           String
+  store             Store         @relation(fields: [storeId], references: [id])
+  organizationId    String
+  organization      Organization  @relation(fields: [organizationId], references: [id])
+  customerId        String?
+  customer          Customer?     @relation(fields: [customerId], references: [id])
+  locationId        String?
+  location          SaleLocation? @relation(fields: [locationId], references: [id])
+  soldById          String
+  soldBy            User          @relation("SalesSoldBy", fields: [soldById], references: [id])
+  totalAmount       Decimal       @db.Decimal(10, 2)
+  // A discount on the whole sale: as it was typed, and the money it took off.
+  // The money is also shared out over the items (SaleItem.saleDiscountShare).
+  saleDiscountType  DiscountType?
+  saleDiscountValue Decimal?      @db.Decimal(10, 2)
+  saleDiscount      Decimal       @default(0) @db.Decimal(10, 2)
+  // Money taken off the invoice after the sale (InvoiceDiscount).
+  laterDiscount     Decimal       @default(0) @db.Decimal(10, 2)
+  saleDate          DateTime      @db.Date
+  note              String?
+  status            SaleStatus    @default(active)
   // Counter payment held while pending; moved onto the invoice at approval.
-  paidAtSubmission Decimal?    @db.Decimal(10, 2)
-  reviewedById   String?
-  reviewedBy     User?         @relation("SalesReviewedBy", fields: [reviewedById], references: [id])
-  reviewedAt     DateTime?
-  rejectionReason String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  paidAtSubmission  Decimal?      @db.Decimal(10, 2)
+  reviewedById      String?
+  reviewedBy        User?         @relation("SalesReviewedBy", fields: [reviewedById], references: [id])
+  reviewedAt        DateTime?
+  rejectionReason   String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   items       SaleItem[]
   corrections SaleCorrection[]
@@ -64,22 +78,29 @@ model Sale {
 }
 
 model SaleItem {
-  id                String       @id @default(cuid())
-  saleId            String
-  sale              Sale         @relation(fields: [saleId], references: [id])
-  productId         String
-  product           Product      @relation(fields: [productId], references: [id])
-  organizationId    String
-  organization      Organization @relation(fields: [organizationId], references: [id])
+  id                 String        @id @default(cuid())
+  saleId             String
+  sale               Sale          @relation(fields: [saleId], references: [id])
+  productId          String
+  product            Product       @relation(fields: [productId], references: [id])
+  organizationId     String
+  organization       Organization  @relation(fields: [organizationId], references: [id])
   // Denormalized from the parent Sale (immutable after creation) so reports can
   // aggregate everything from sale_item alone.
-  storeId           String
-  saleDate          DateTime     @db.Date
-  quantitySold      Int
-  unitPrice         Decimal      @db.Decimal(10, 2)
-  unitPurchasePrice Decimal      @db.Decimal(10, 2)
-  lineTotal         Decimal      @db.Decimal(10, 2)
-  createdAt         DateTime     @default(now())
+  storeId            String
+  saleDate           DateTime      @db.Date
+  quantitySold       Int
+  unitPrice          Decimal       @db.Decimal(10, 2)
+  unitPurchasePrice  Decimal       @db.Decimal(10, 2)
+  // lineTotal = unitPrice × quantitySold − itemDiscount − saleDiscountShare
+  //             − laterDiscountShare.
+  itemDiscountType   DiscountType?
+  itemDiscountValue  Decimal?      @db.Decimal(10, 2)
+  itemDiscount       Decimal       @default(0) @db.Decimal(10, 2)
+  saleDiscountShare  Decimal       @default(0) @db.Decimal(10, 2)
+  laterDiscountShare Decimal       @default(0) @db.Decimal(10, 2)
+  lineTotal          Decimal       @db.Decimal(10, 2)
+  createdAt          DateTime      @default(now())
 
   corrections SaleCorrection[]
 
