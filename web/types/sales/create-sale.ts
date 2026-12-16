@@ -1,9 +1,14 @@
+import type { Discount } from "@/lib/sale-discount";
+
 export interface CreateSaleItemInput {
   productId: string;
   quantitySold: number;
+  discount?: Discount;
 }
 
 export interface CreateSaleInput {
+  /** A discount on the whole sale, after any on its items. */
+  saleDiscount?: Discount;
   items: CreateSaleItemInput[];
   saleDate: string;
   customerId?: string;
