@@ -22,6 +22,9 @@ const TYPE_LABEL: Record<DiscountType, string> = {
   percent: "%",
 };
 
+/** Percentages are switched off for now: discounts are typed as money. */
+const HIDDEN_TYPES: DiscountType[] = ["percent"];
+
 interface DiscountFieldProps {
   /** Names the control for screen readers, e.g. "Discount on Charger". */
   label: string;
@@ -38,6 +41,8 @@ export function DiscountField({
   types,
   invalid,
 }: DiscountFieldProps) {
+  const choices = types.filter((type) => !HIDDEN_TYPES.includes(type));
+
   return (
     <div
       className={cn(
@@ -50,31 +55,38 @@ export function DiscountField({
         aria-invalid={invalid || undefined}
         className="num w-24 bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground"
         inputMode="decimal"
-        placeholder="Discount"
+        placeholder="0.00"
         value={draft.value}
         onChange={(e) => {
           const value = e.target.value;
           if (/^\d*(\.\d{0,2})?$/.test(value)) onChange({ ...draft, value });
         }}
       />
-      <div role="group" aria-label={`${label}: type`} className="flex">
-        {types.map((type) => (
-          <button
-            key={type}
-            type="button"
-            aria-pressed={draft.type === type}
-            className={cn(
-              "border-l border-input px-2.5 text-xs font-medium focus-visible:underline focus-visible:outline-none",
-              draft.type === type
-                ? "bg-foreground text-background"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-            onClick={() => onChange({ ...draft, type })}
-          >
-            {TYPE_LABEL[type]}
-          </button>
-        ))}
-      </div>
+      {choices.length === 1 ? (
+        // Nothing to choose, so it is only a unit label.
+        <span className="flex items-center border-l border-input px-2.5 text-xs font-medium text-muted-foreground">
+          {TYPE_LABEL[choices[0]]}
+        </span>
+      ) : (
+        <div role="group" aria-label={`${label}: type`} className="flex">
+          {choices.map((type) => (
+            <button
+              key={type}
+              type="button"
+              aria-pressed={draft.type === type}
+              className={cn(
+                "border-l border-input px-2.5 text-xs font-medium focus-visible:underline focus-visible:outline-none",
+                draft.type === type
+                  ? "bg-foreground text-background"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => onChange({ ...draft, type })}
+            >
+              {TYPE_LABEL[type]}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
