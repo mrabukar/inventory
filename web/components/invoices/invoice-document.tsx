@@ -28,7 +28,10 @@ export function InvoiceDocument({
   const sale = invoice.sale;
   const breakdown = saleBreakdown(sale);
   const hasItemDiscount = breakdown.itemDiscounts > 0;
-  const discounted = breakdown.saleDiscount > 0 || breakdown.laterDiscount > 0;
+  // Everything taken off while selling: on the items and on the whole sale.
+  const discountAtSale = breakdown.itemDiscounts + breakdown.saleDiscount;
+  const discounted = discountAtSale > 0 || breakdown.laterDiscount > 0;
+  const listTotal = breakdown.subtotal + breakdown.itemDiscounts;
 
   // A credit branch is its own business: its invoice shows its own name,
   // contact and payment numbers, and none of the organization's branding.
@@ -194,16 +197,16 @@ export function InvoiceDocument({
           <div className="flex justify-between">
             <span className="text-neutral-500">Subtotal</span>
             <span className="font-bold">
-              {fmt(discounted ? breakdown.subtotal : total)}
+              {fmt(discounted ? listTotal : total)}
             </span>
           </div>
           {discounted ? (
             <>
-              {breakdown.saleDiscount > 0 ? (
+              {discountAtSale > 0 ? (
                 <div className="flex justify-between">
                   <span className="text-neutral-500">Discount</span>
                   <span className="font-bold">
-                    -{fmt(breakdown.saleDiscount)}
+                    -{fmt(discountAtSale)}
                   </span>
                 </div>
               ) : null}
@@ -215,10 +218,13 @@ export function InvoiceDocument({
                   </span>
                 </div>
               ) : null}
-              <div className="flex justify-between">
-                <span className="text-neutral-500">Total</span>
-                <span className="font-bold">{fmt(total)}</span>
-              </div>
+              {/* With nothing paid, the balance due already says this. */}
+              {paid > 0 ? (
+                <div className="flex justify-between">
+                  <span className="text-neutral-500">Total</span>
+                  <span className="font-bold">{fmt(total)}</span>
+                </div>
+              ) : null}
             </>
           ) : null}
           <div className="flex justify-between">
