@@ -10,7 +10,6 @@ export function FormField({
   helper,
   children,
   className,
-  hideLabel,
 }: {
   label: string;
   required?: boolean;
@@ -18,14 +17,10 @@ export function FormField({
   helper?: string;
   children: React.ReactNode;
   className?: string;
-  /** Keeps the label for screen readers only. */
-  hideLabel?: boolean;
 }) {
   return (
     <div className={cn("grid gap-1.5", className)}>
-      <label
-        className={cn("text-sm font-medium leading-none", hideLabel && "sr-only")}
-      >
+      <label className="text-sm font-medium leading-none">
         {label}
         {required ? <span className="text-destructive"> *</span> : null}
       </label>
