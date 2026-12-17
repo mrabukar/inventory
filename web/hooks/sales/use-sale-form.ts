@@ -32,9 +32,6 @@ export interface LineRow {
   discount: DiscountDraft;
 }
 
-/** "part" is a typed amount; "full" and "nothing" follow the total. */
-export type Payment = "full" | "part" | "nothing";
-
 let nextKey = 1;
 export const newRow = (stock?: Inventory, qty = ""): LineRow => ({
   key: nextKey++,
@@ -51,14 +48,8 @@ export const quantityOf = (row: LineRow) =>
 export const unitPriceOf = (stock: Inventory) =>
   toNumber(stock.sellingPrice ?? stock.product.sellingPrice);
 
-/** Everything both sale screens share: the lines, their price and submitting. */
-export function useSaleForm({
-  initialRows,
-  initialPayment,
-}: {
-  initialRows: () => LineRow[];
-  initialPayment: Payment;
-}) {
+/** The sale being entered: its lines, their price and submitting. */
+export function useSaleForm() {
   const router = useRouter();
   const user = useAppStore((s) => s.user);
   const addToast = useAppStore((s) => s.addToast);
@@ -93,14 +84,13 @@ export function useSaleForm({
   const { data: saleLocations } = useSaleLocations(showLocation);
   const createLocation = useCreateSaleLocation();
 
-  const [rows, setRows] = useState<LineRow[]>(initialRows);
+  const [rows, setRows] = useState<LineRow[]>(() => [newRow()]);
   const [saleDate, setSaleDate] = useState(todayYmd());
   const [note, setNote] = useState("");
   const [customerId, setCustomerId] = useState<string | undefined>();
   const [locationId, setLocationId] = useState<string | undefined>();
   const [newLocation, setNewLocation] = useState("");
   const [addingLocation, setAddingLocation] = useState(false);
-  const [payment, setPayment] = useState<Payment>(initialPayment);
   const [paidNow, setPaidNow] = useState("");
   const [saleDiscount, setSaleDiscount] = useState<DiscountDraft>(NO_DISCOUNT);
 
@@ -206,12 +196,7 @@ export function useSaleForm({
     (row) => row.productId && quantityOf(row) >= 1 && !rowOver(row),
   );
 
-  const parsedPaid =
-    payment === "full"
-      ? total
-      : payment === "nothing" || paidNow.trim() === ""
-        ? 0
-        : Number(paidNow);
+  const parsedPaid = paidNow.trim() === "" ? 0 : Number(paidNow);
   const paidNowInvalid =
     billingEnabled &&
     (Number.isNaN(parsedPaid) || parsedPaid < 0 || parsedPaid > total + 0.001);
@@ -309,8 +294,6 @@ export function useSaleForm({
     setAddingLocation,
     addLocation,
     createLocation,
-    payment,
-    setPayment,
     paidNow,
     setPaidNow,
     parsedPaid,
