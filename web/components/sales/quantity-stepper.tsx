@@ -2,7 +2,7 @@ import { Minus, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const stepClassName =
-  "flex w-10 items-center justify-center bg-background text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-35";
+  "flex w-10 shrink-0 items-center justify-center bg-background text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:opacity-35";
 
 export function QuantityStepper({
   name,
@@ -25,7 +25,7 @@ export function QuantityStepper({
   return (
     <div
       className={cn(
-        "flex h-9 w-fit overflow-hidden rounded-md border border-input",
+        "flex h-9 w-full overflow-hidden rounded-md border border-input",
         invalid && "border-destructive",
       )}
     >
@@ -42,7 +42,7 @@ export function QuantityStepper({
         aria-label={`Quantity of ${name}`}
         aria-invalid={invalid || undefined}
         inputMode="numeric"
-        className="num w-12 border-x border-input bg-muted text-center text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        className="num w-full min-w-0 flex-1 border-x border-input bg-background text-center text-sm font-semibold text-foreground outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))}

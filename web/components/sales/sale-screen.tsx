@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, ShoppingCart, X } from "lucide-react";
 import { CustomerLocationFields } from "@/components/sales/customer-location-fields";
 import { DiscountField, NO_DISCOUNT } from "@/components/sales/discount-field";
 import { FormField, inputClassName } from "@/components/sales/form-field";
-import { lineGridClassName, SaleLine } from "@/components/sales/sale-line";
+import { SaleLine } from "@/components/sales/sale-line";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { newRow, useSaleForm } from "@/hooks/sales/use-sale-form";
@@ -94,19 +94,11 @@ export function SaleScreen() {
 
       <div className="card overflow-hidden">
         <section className={sectionClassName}>
-          <h2 className={headingClassName}>Items</h2>
-          <div
-            aria-hidden
-            className={cn(
-              lineGridClassName,
-              "hidden text-xs text-muted-foreground sm:grid",
-            )}
-          >
-            <span>Product</span>
-            <span>Quantity</span>
-            <span className="text-right">Amount</span>
-          </div>
-          <ul className="grid gap-4">
+          <h2 className={cn(headingClassName, "flex items-center gap-2")}>
+            <ShoppingCart className="size-4" aria-hidden />
+            Items
+          </h2>
+          <ul className="divide-y divide-border">
             {rows.map((row) => (
               <SaleLine key={row.key} form={form} row={row} />
             ))}
@@ -114,7 +106,6 @@ export function SaleScreen() {
           {manyLines ? (
             <Button
               variant="outline"
-              size="sm"
               className="w-fit"
               onClick={() => form.setRows((state) => [...state, newRow()])}
             >
